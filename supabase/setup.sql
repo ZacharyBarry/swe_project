@@ -9,6 +9,7 @@ create table if not exists public.sheets (
   project_id uuid not null references public.projects(id),
   filename text not null check (char_length(filename) between 1 and 255),
   storage_path text not null unique,
+  page_count integer check (page_count > 0),
   created_at timestamptz not null default now()
 );
 create index if not exists sheets_project_id_idx on public.sheets(project_id);

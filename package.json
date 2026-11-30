@@ -8,12 +8,13 @@
     "dev:server": "tsx watch server/src/index.ts",
     "build": "tsc --noEmit && vite build && tsc -p server/tsconfig.json",
     "start:server": "node server/dist/index.js",
-    "test": "tsx --test server/src/app.test.ts src/features/punch-list/filterPunchItems.test.ts src/features/punch-list/punchItems.test.ts"
+    "test": "tsx --test server/src/*.test.ts src/features/punch-list/*.test.ts src/features/drawings/*.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",
     "dotenv": "^18.0.10",
     "express": "^5.1.0",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.4.299",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
