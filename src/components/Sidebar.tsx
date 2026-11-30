@@ -1,11 +1,11 @@
 import { pages, type Page } from '../navigation';
 
-type SidebarProps = { currentPage: Page };
+type SidebarProps = { currentPage: Page; projectName?: string };
 
-export function Sidebar({ currentPage }: SidebarProps) {
+export function Sidebar({ currentPage, projectName }: SidebarProps) {
   return (
     <aside className="sidebar">
-      <a className="brand" href="#overview">
+      <a className="brand" href="#projects">
         <span>
           Punch List<small>Project workspace</small>
         </span>
@@ -14,11 +14,11 @@ export function Sidebar({ currentPage }: SidebarProps) {
       <div className="project-switch">
 
         <div>
-          Campus renovation<small>Sample project</small>
+          {projectName || 'All projects'}
         </div>
       </div>
       <nav aria-label="Project navigation">
-        {pages.map((page) => (
+        {pages.filter(page => projectName || page.id === 'projects').map((page) => (
           <a
             key={page.id}
             href={'#' + page.id}

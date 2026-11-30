@@ -1,22 +1,21 @@
-import { sampleProject } from './sampleProject';
 
-export function ProjectOverview() {
+export function ProjectOverview({ name }: { name: string }) {
   return (
     <>
       <section className="project-summary" aria-labelledby="project-name">
         <div className="project-copy">
           <p className="project-label">Project overview</p>
-          <h2 id="project-name">{sampleProject.name}</h2>
-          <p>{sampleProject.description}</p>
+          <h2 id="project-name">{name}</h2>
+          <p>Drawings and punch-list work for this project.</p>
         </div>
         <dl className="project-details">
           <div>
             <dt>Location</dt>
-            <dd>UMBC</dd>
+            <dd>Not specified</dd>
           </div>
           <div>
             <dt>Workspace</dt>
-            <dd>Sample project</dd>
+            <dd>{name}</dd>
           </div>
         </dl>
       </section>
@@ -52,7 +51,7 @@ export function ProjectOverview() {
         </div>
       </section>
       <p className="prototype-note">
-        PDFs are viewed locally. Punch-list items are temporary and are lost
+        Use Save drawing to keep PDFs in this project. Punch-list items are temporary and are lost
         when this page is refreshed.
       </p>
     </>

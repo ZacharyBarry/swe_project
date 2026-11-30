@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { ProjectsPage, type Project } from './features/projects/ProjectsPage';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { ProjectOverview } from './features/projects/ProjectOverview';
 import { Sidebar } from './components/Sidebar';
 import { pages, readPage, type Page } from './navigation';
@@ -17,8 +18,14 @@ import {
 } from './features/punch-list/punchItems';
 
 export function App() {
+  const [itemsByProject, setItemsByProject] = useState<Record<string, PunchItem[]>>({});
+  const [project, setProject] = useState<Project | null>(null);
+  if (!project) return <div className="app"><Sidebar currentPage="projects" /><div className="workspace"><main><h1>Projects</h1><p>Create a project or open an existing workspace.</p><ProjectsPage onOpen={value => { window.location.hash = 'overview'; setProject(value); }} /></main></div></div>;
+  return <ProjectWorkspace key={project.id} project={project} onHome={() => setProject(null)} punchItems={itemsByProject[project.id] || []} setPunchItems={update => setItemsByProject(previous => ({ ...previous, [project.id]: typeof update === 'function' ? update(previous[project.id] || []) : update }))} />;
+}
+function ProjectWorkspace({ project, onHome, punchItems, setPunchItems }: { project: Project; onHome: () => void; punchItems: PunchItem[]; setPunchItems: Dispatch<SetStateAction<PunchItem[]>> }) {
   const [page, setPage] = useState<Page>(readPage);
-  const [punchItems, setPunchItems] = useState<PunchItem[]>([]);
+
 
   function addPunchItem(fields: PunchItemFields) {
     setPunchItems((items) => [
@@ -54,19 +61,20 @@ export function App() {
   }, []);
 
   const selected = pages.find((entry) => entry.id === page)!;
+  useEffect(() => { if (page === 'projects') onHome(); }, [page, onHome]);
 
   return (
     <div className="app">
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <Sidebar currentPage={page} />
+      <Sidebar currentPage={page} projectName={project.name} />
       <div className="workspace">
         <header className="topbar">
           <span>
-            Projects <span className="slash">/</span> Campus renovation
+            <a href="#projects">Projects</a> <span className="slash">/</span> {project.name}
           </span>
-          <span className="prototype-label">Sample workspace</span>
+          <span className="prototype-label">Project workspace</span>
         </header>
         <main id="main" tabIndex={-1}>
           <div className="page-heading">
@@ -82,9 +90,9 @@ export function App() {
             </div>
           </div>
           {page === 'overview' ? (
-            <ProjectOverview />
+            <ProjectOverview name={project.name} />
           ) : page === 'drawings' ? (
-            <DrawingsPage />
+            <DrawingsPage projectId={project.id} />
           ) : (
             <PunchListPage
               items={punchItems}

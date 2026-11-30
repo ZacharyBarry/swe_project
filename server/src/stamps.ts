@@ -1,5 +1,4 @@
 import { backendSupabase } from './supabase.js';
-import { TEST_PROJECT_ID } from './drawings.js';
 import { readPageCount } from './pdfMetadata.js';
 import { HttpError } from './httpError.js';
 
@@ -30,10 +29,10 @@ export function createStampStore(db = backendSupabase()): StampStore {
       return data as StampType[];
     },
     async pageCount(sheetId) {
-      // This is the current development access boundary. Real membership/role checks
-      // must replace the fixed-project restriction before public deployment.
+      // Sheets can belong to any project in this local workspace.
+      // Add membership checks before public deployment.
       const { data: sheet, error } = await db.from('sheets').select('id,page_count,storage_path')
-        .eq('id', sheetId).eq('project_id', TEST_PROJECT_ID).maybeSingle();
+        .eq('id', sheetId).maybeSingle();
       if (error) throw error;
       if (!sheet) return null;
       if (sheet.page_count !== null) return sheet.page_count as number;
@@ -41,7 +40,7 @@ export function createStampStore(db = backendSupabase()): StampStore {
       if (downloadError) throw downloadError;
       const count = await readPageCount(new Uint8Array(await file.arrayBuffer()));
       const { error: updateError } = await db.from('sheets').update({ page_count: count })
-        .eq('id', sheetId).eq('project_id', TEST_PROJECT_ID);
+        .eq('id', sheetId);
       if (updateError) throw updateError;
       return count;
     },

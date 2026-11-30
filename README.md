@@ -12,3 +12,9 @@ The viewer code is in `src/features/drawings`: `DrawingsPage.tsx` handles file s
 
 See [SUPABASE_SETUP.md](SUPABASE_SETUP.md) to configure the database, private bucket, and backend environment variables. Run all commands from this `swe_project` folder.
 After the base setup, apply `supabase/migrations/202611230001_saved_stamps.sql` to enable stamps and verified PDF page counts.
+
+## Projects homepage
+
+The app opens on Projects. Create a project, open its workspace, or edit its name. Projects are saved in the existing Supabase projects table; no new migration is needed if setup.sql has been run. Deleting a project asks for confirmation. Projects with saved drawings cannot be deleted.
+
+Drawings belong to the selected project. Punch-list items remain in memory, separately for each project, until the browser refreshes. Login and project permissions are not implemented; this remains a local development API.

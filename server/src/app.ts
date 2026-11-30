@@ -1,4 +1,5 @@
 import express from 'express';
+import { projectsRouter } from './projects.js';
 import { createDrawingStore, MAX_PDF_BYTES, type DrawingStore } from './drawings.js';
 import { createStampStore, type StampStore } from './stamps.js';
 import { stampRoutes } from './stampRoutes.js';
@@ -21,9 +22,18 @@ export function createApp(providedStore?: DrawingStore, providedStamps?: StampSt
     }
     next();
   });
+  app.use('/api/sheets', (req, res, next) => {
+    const projectId = req.query.projectId;
+    if (projectId !== undefined && (typeof projectId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId))) {
+      res.status(400).json({ error: 'Choose a valid project.' }); return;
+    }
+    next();
+  });
+  app.use('/api/projects', projectsRouter);
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'punch-list-api' }));
-  app.get('/api/sheets', async (_req, res, next) => {
-    try { res.json(await drawings().list()); } catch (error) { next(error); }
+  app.get('/api/sheets', async (req, res, next) => {
+    try { res.json(await drawings().list(typeof req.query.projectId === 'string' ? req.query.projectId : undefined)); } catch (error) { next(error); }
   });
   app.post('/api/sheets', express.raw({ type: 'application/pdf', limit: MAX_PDF_BYTES }), async (req, res, next) => {
     const filename = typeof req.query.filename === 'string' ? req.query.filename.trim() : '';
@@ -35,7 +45,7 @@ export function createApp(providedStore?: DrawingStore, providedStamps?: StampSt
     }
     try {
       const pageCount = await readPageCount(req.body);
-      res.status(201).json(await drawings().save(filename, req.body, pageCount));
+      res.status(201).json(await drawings().save(filename, req.body, pageCount, typeof req.query.projectId === 'string' ? req.query.projectId : undefined));
     } catch (error) { next(error); }
   });
   app.get('/api/sheets/:id/file', async (req, res, next) => {
@@ -43,7 +53,7 @@ export function createApp(providedStore?: DrawingStore, providedStamps?: StampSt
       res.status(400).json({ error: 'Invalid drawing ID.' }); return;
     }
     try {
-      const file = await drawings().open(req.params.id);
+      const file = await drawings().open(req.params.id, typeof req.query.projectId === 'string' ? req.query.projectId : undefined);
       if (!file) { res.status(404).json({ error: 'Drawing not found.' }); return; }
       res.setHeader('Cache-Control', 'no-store');
       res.type('application/pdf').send(Buffer.from(file.bytes));

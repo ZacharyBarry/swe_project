@@ -445,3 +445,16 @@ footer {
     gap: 8px;
   }
 }
+
+.project-form { padding: 24px; margin-bottom: 32px; }
+.project-form label { display: block; margin-bottom: 8px; font-weight: bold; }
+.project-form input { width: 100%; max-width: 560px; padding: 12px; border: 1px solid #bbb; font: inherit; }
+.project-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.projects-home button { padding: 10px 16px; font: inherit; cursor: pointer; }
+.projects-home button:disabled { cursor: default; }
+.projects-home [role="alert"] { color: #a12b20; }
+
+.projects-home .tool-row { flex-wrap: wrap; }
+.projects-home .tool-description { overflow-wrap: anywhere; min-width: 0; }
+.projects-home .project-actions { margin-top: 0; }
+.projects-home .project-form .project-actions { margin-top: 16px; }

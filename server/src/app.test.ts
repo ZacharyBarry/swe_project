@@ -96,7 +96,22 @@ test('API reports health and rejects unfinished routes', async () => {
       status: 'ok',
       service: 'punch-list-api',
     });
-    const missing = await fetch(`${base}/api/projects`);
+    for (const name of ['', '   ', 'x'.repeat(101)]) {
+      const invalid = await fetch(`${base}/api/projects`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      assert.equal(invalid.status, 400);
+    }
+    const invalidId = await fetch(`${base}/api/projects/not-an-id`, { method: 'DELETE' });
+    assert.equal(invalidId.status, 400);
+    const invalidProject = await fetch(`${base}/api/sheets?projectId=invalid`);
+    assert.equal(invalidProject.status, 400);
+    const malformed = await fetch(`${base}/api/projects`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{',
+    });
+    assert.equal(malformed.status, 400);
+    const missing = await fetch(`${base}/api/not-implemented`);
     assert.equal(missing.status, 404);
     assert.deepEqual(await missing.json(), {
       error: 'API route not implemented',
