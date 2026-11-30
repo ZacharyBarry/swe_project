@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { pointFromClient, pointToDisplay, type Viewport, type Position } from './stampCoordinates';
 import { loadStamps, loadTypes, saveStamp, removeStamp, type Draft, type Stamp, type StampType } from './stampApi';
+import { DrawingGesture } from './drawingGesture';
+import { zoomFromWheel, scrollToZoomAnchor, type ZoomAnchor } from './wheelZoom';
 
-export function StampPage({ pdf, pageNumber, sheetId, zoom, disabled, onBusyChange }: {
+export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange }: {
   pdf: PDFDocumentProxy; pageNumber: number; sheetId: string | null; zoom: number;
-  disabled: boolean; onBusyChange: (busy: boolean) => void;
+  onZoomChange: (zoom: number) => void; disabled: boolean; onBusyChange: (busy: boolean) => void;
 }) {
   const canvasHost = useRef<HTMLDivElement>(null), surface = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ x: number; y: number; left: number; top: number; dragged: boolean } | null>(null);
+  const gesture = useRef(new DrawingGesture());
+  const currentZoom = useRef(zoom), zoomAnchor = useRef<ZoomAnchor | null>(null);
   const [view, setView] = useState<Viewport | null>(null);
   const [fitWidth, setFitWidth] = useState(600), [renderError, setRenderError] = useState('');
   const [stamps, setStamps] = useState<Stamp[]>([]), [types, setTypes] = useState<StampType[]>([]);
@@ -23,11 +26,57 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, disabled, onBusyChan
   const typeName = (id: string) => types.find(type => type.id === id)?.name ?? 'Issue';
   useEffect(() => { onBusyChange(requestBusy); return () => onBusyChange(false); }, [requestBusy, onBusyChange]);
   useEffect(() => {
+    const current = gesture.current;
+    const end = (event: globalThis.PointerEvent) => current.end(event.pointerId);
+    const cancel = (event: globalThis.PointerEvent) => current.cancel(event.pointerId);
+    const blur = () => current.cancel();
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', blur);
+      current.cancel();
+    };
+  }, []);
+  useEffect(() => {
     if (!scroll.current) return;
     const element = scroll.current;
     const observer = new ResizeObserver(() => setFitWidth(Math.max(1, element.clientWidth)));
     observer.observe(element); return () => observer.disconnect();
   }, []);
+  useLayoutEffect(() => {
+    currentZoom.current = zoom;
+    const anchor = zoomAnchor.current;
+    if (!anchor || !scroll.current || !surface.current) return;
+    const element = scroll.current;
+    const position = scrollToZoomAnchor(anchor, surface.current.getBoundingClientRect(), element.scrollLeft, element.scrollTop);
+    element.scrollLeft = position.left; element.scrollTop = position.top;
+    zoomAnchor.current = null;
+  }, [zoom, fitWidth, view]);
+  useEffect(() => {
+    const element = scroll.current;
+    if (!element) return;
+    const wheel = (event: WheelEvent) => {
+      if (!view || disabled || !surface.current || !event.deltaY) return;
+      // A native, non-passive listener is needed to prevent page scrolling/browser zoom here.
+      event.preventDefault();
+      const next = zoomFromWheel(currentZoom.current, event.deltaY, event.deltaMode, element.clientHeight);
+      if (next === currentZoom.current) return;
+      const bounds = surface.current.getBoundingClientRect();
+      zoomAnchor.current = {
+        x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)),
+        y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)),
+        clientX: event.clientX, clientY: event.clientY,
+      };
+      gesture.current.cancel();
+      currentZoom.current = next;
+      onZoomChange(next);
+    };
+    element.addEventListener('wheel', wheel, { passive: false });
+    return () => element.removeEventListener('wheel', wheel);
+  }, [view, disabled, onZoomChange]);
   useEffect(() => {
     let cancelled = false;
     let task: RenderTask | undefined;
@@ -101,17 +150,14 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, disabled, onBusyChan
     if (Number.isFinite(n) && n >= 0 && n <= 100) setDraft({ ...draft, [axis]: n / 100 });
   }
   function pointerDown(e: PointerEvent<HTMLDivElement>) {
-    if ((e.target as Element).closest('button') || e.button !== 0) return;
-    gesture.current = { x: e.clientX, y: e.clientY, left: scroll.current!.scrollLeft, top: scroll.current!.scrollTop, dragged: false };
+    if ((e.target as Element).closest('button') || e.button !== 0 || !e.isPrimary) return;
+    gesture.current.start(e, scroll.current!, !placing);
     if (!placing && e.pointerType === 'mouse') e.currentTarget.setPointerCapture(e.pointerId);
   }
   function pointerMove(e: PointerEvent<HTMLDivElement>) {
-    const g = gesture.current;
-    if (!g) return;
-    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 5) g.dragged = true;
-    if (!placing && e.pointerType === 'mouse' && g.dragged) {
-      scroll.current!.scrollLeft = g.left - (e.clientX - g.x); scroll.current!.scrollTop = g.top - (e.clientY - g.y);
-    }
+    const position = gesture.current.move(e);
+    if (!position) return;
+    scroll.current!.scrollLeft = position.left; scroll.current!.scrollTop = position.top;
   }
   const width = fitWidth * zoom, height = view ? width * view.height / view.width : 260;
   return <section className="stamp-workspace" aria-label="Drawing stamps">
@@ -121,6 +167,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, disabled, onBusyChan
       <button type="button" disabled={!editable || busy || Boolean(draft?.attempted)} onClick={() => begin({ x_coordinate: .5, y_coordinate: .5 })}>Add stamp at center</button>
       {sheetId && <button type="button" disabled={busy || loading} onClick={() => { setReload(n => n + 1); setMessage(''); }}>Reload stamps</button>}
     </div>
+    <p className="drawing-note">Scroll over the drawing to zoom. In Navigate mode, hold the mouse button and drag to pan.</p>
     {!sheetId && <p>Save this drawing before adding stamps.</p>}
     {loading && <p role="status">Loading stamps...</p>}
     {error && <p className="drawing-error" role="alert">{error}</p>}
@@ -130,10 +177,11 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, disabled, onBusyChan
       {!view && !renderError && <p role="status">Rendering page...</p>}
       {renderError && <p className="drawing-error" role="alert">{renderError}</p>}
       <div className={`pdf-pan ${placing ? 'is-placing' : ''}`} ref={scroll} onPointerDown={pointerDown} onPointerMove={pointerMove}
-        onPointerCancel={() => { if (gesture.current) gesture.current.dragged = true; }}
-        onPointerUp={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }}>
+        onPointerCancel={e => gesture.current.cancel(e.pointerId)}
+        onLostPointerCapture={e => gesture.current.cancel(e.pointerId)}
+        onPointerUp={e => { gesture.current.end(e.pointerId); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }}>
         <div className="pdf-surface" ref={surface} style={{ width, height, visibility: view ? 'visible' : 'hidden' }}
-          onClick={e => { if (!gesture.current?.dragged) place(e.clientX, e.clientY); }}>
+          onClick={e => { if (gesture.current.allowClick()) place(e.clientX, e.clientY); }}>
           <div className="pdf-canvas-host" ref={canvasHost} />
           {view && <div className="stamp-overlay">
             {stamps.filter(s => s.id !== draft?.original?.id).map((stamp, index) => {

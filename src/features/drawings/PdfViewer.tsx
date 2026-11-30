@@ -82,7 +82,7 @@ export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange
           {error}
         </p>
       ) : pdf ? (
-        <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} disabled={disabled} onBusyChange={setBusy} />
+        <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom} disabled={disabled} onBusyChange={setBusy} />
       ) : (
         <p className="drawing-message" role="status">
           Opening PDF...

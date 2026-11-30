@@ -6,6 +6,11 @@ Apply the base setup and `supabase/migrations/202611230001_saved_stamps.sql` bef
 Existing drawings receive a verified page count on their first stamp request.
 New uploads are parsed before storage; malformed or encrypted PDFs are rejected.
 
+Scroll the mouse wheel over the drawing to zoom in or out (50%-300%). The viewer
+keeps the point under the cursor steady where the scroll boundaries allow it.
+In Navigate mode, hold the left mouse button and drag to pan; releasing stops panning.
+The toolbar zoom buttons and Fit width remain available.
+
 ## Shared contract
 
 - Sheet, stamp, and type IDs are UUIDs. PDF page numbers start at 1.
