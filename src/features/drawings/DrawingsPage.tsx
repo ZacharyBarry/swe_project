@@ -11,7 +11,7 @@ async function checkResponse(response: Response) {
   return response;
 }
 
-export function DrawingsPage() {
+export function DrawingsPage({ projectId }: { projectId: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [selection, setSelection] = useState(0);
   const [sheets, setSheets] = useState<Sheet[]>([]);
@@ -24,12 +24,12 @@ export function DrawingsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/sheets', { signal: controller.signal }).then(checkResponse)
+    fetch(`/api/sheets?projectId=${projectId}`, { signal: controller.signal }).then(checkResponse)
       .then((r) => r.json()).then(setSheets)
       .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, []);
+  }, [projectId]);
 
   function chooseFile(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0];
@@ -45,7 +45,7 @@ export function DrawingsPage() {
     if (!file.size || file.size > 10 * 1024 * 1024) { setError('Choose a nonempty PDF of 10 MB or smaller.'); return; }
     setBusy(true); setError(''); setMessage('');
     try {
-      const response = await checkResponse(await fetch(`/api/sheets?filename=${encodeURIComponent(file.name)}`, {
+      const response = await checkResponse(await fetch(`/api/sheets?projectId=${projectId}&filename=${encodeURIComponent(file.name)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file,
       }));
       const sheet: Sheet = await response.json();
@@ -58,7 +58,7 @@ export function DrawingsPage() {
   async function openSheet(sheet: Sheet) {
     setBusy(true); setError(''); setMessage('');
     try {
-      const response = await checkResponse(await fetch(`/api/sheets/${sheet.id}/file`));
+      const response = await checkResponse(await fetch(`/api/sheets/${sheet.id}/file?projectId=${projectId}`));
       setFile(new File([await response.blob()], sheet.filename, { type: 'application/pdf' }));
       setSelection((n) => n + 1); setSheetId(sheet.id);
       setMessage('Opened saved drawing.');

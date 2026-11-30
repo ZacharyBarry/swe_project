@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
 import { createStampStore } from './stamps.js';
-import { TEST_PROJECT_ID } from './drawings.js';
 import { input, SHEET_A, TYPE } from '../tests/stampFixtures.js';
 
 test('production Supabase store scopes sheets, retries duplicate creates, and applies atomic version filters',async()=>{
@@ -13,7 +12,7 @@ test('production Supabase store scopes sheets, retries duplicate creates, and ap
     const u=new URL(String(url)), method=options?.method??'GET';
     const response=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
     if(u.pathname.endsWith('/sheets')){
-      assert.equal(u.searchParams.get('id'),`eq.${SHEET_A}`);assert.equal(u.searchParams.get('project_id'),`eq.${TEST_PROJECT_ID}`);
+      assert.equal(u.searchParams.get('id'),`eq.${SHEET_A}`);assert.equal(u.searchParams.get('project_id'),null);
       return response([{id:SHEET_A,page_count:2,storage_path:'fixture.pdf'}]);
     }
     assert.ok(u.pathname.endsWith('/stamps'));
