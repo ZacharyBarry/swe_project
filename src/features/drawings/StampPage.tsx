@@ -1,14 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { pointFromClient, pointToDisplay, type Viewport, type Position } from './stampCoordinates';
-import { loadStamps, loadTypes, saveStamp, removeStamp, type Draft, type Stamp, type StampType } from './stampApi';
+import { apiStampClient, type StampClient, type Draft, type Stamp, type StampType } from './stampApi';
 import { DrawingGesture } from './drawingGesture';
+import { StampItemLink } from './StampItemLink';
+import type { StampItemLinks } from './stampItemLinks';
 import { zoomFromWheel, scrollToZoomAnchor, type ZoomAnchor } from './wheelZoom';
 
-export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange }: {
+export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange, stampClient = apiStampClient, temporary = false, itemLinks }: {
   pdf: PDFDocumentProxy; pageNumber: number; sheetId: string | null; zoom: number;
   onZoomChange: (zoom: number) => void; disabled: boolean; onBusyChange: (busy: boolean) => void;
+  stampClient?: StampClient; temporary?: boolean;
+  itemLinks?: StampItemLinks;
 }) {
+  const { loadStamps, loadTypes, saveStamp, removeStamp } = stampClient;
   const canvasHost = useRef<HTMLDivElement>(null), surface = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null);
   const gesture = useRef(new DrawingGesture());
   const currentZoom = useRef(zoom), zoomAnchor = useRef<ZoomAnchor | null>(null);
@@ -110,7 +115,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
       .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [sheetId, pageNumber, reload]);
+  }, [sheetId, pageNumber, reload, stampClient]);
   function select(stamp: Stamp) {
     if (busy || draft?.attempted) return;
     setSelectedId(stamp.id); setDraft(null); setPlacing(false); setConfirmDelete(false); setMessage('');
@@ -131,7 +136,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
     try {
       const saved = await saveStamp(sheetId, pageNumber, draft);
       setStamps(rows => [...rows.filter(s => s.id !== saved.id), saved].sort((a,b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)));
-      setSelectedId(saved.id); setDraft(null); setPlacing(false); setMessage('Stamp saved.');
+      setSelectedId(saved.id); setDraft(null); setPlacing(false); setMessage(temporary ? 'Stamp kept for this session only.' : 'Stamp saved.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Save was not confirmed. Retry or reload stamps.'); }
     finally { setBusy(false); }
   }
@@ -168,7 +173,8 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
       {sheetId && <button type="button" disabled={busy || loading} onClick={() => { setReload(n => n + 1); setMessage(''); }}>Reload stamps</button>}
     </div>
     <p className="drawing-note">Scroll over the drawing to zoom. In Navigate mode, hold the mouse button and drag to pan.</p>
-    {!sheetId && <p>Save this drawing before adding stamps.</p>}
+    {temporary && <p className="drawing-note">Demo stamps are temporary overlays, not database records or changes to your PDF. Save stamp keeps an edit only for this session.</p>}
+    {!sheetId && <p>{temporary ? 'Keep this drawing for this session before adding stamps.' : 'Save this drawing before adding stamps.'}</p>}
     {loading && <p role="status">Loading stamps...</p>}
     {error && <p className="drawing-error" role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
@@ -198,7 +204,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
     </div>
     <div className="stamp-panel">
       <h2>Stamps on page {pageNumber} ({stamps.length})</h2>
-      {!loading && !stamps.length && !error && <p>No saved stamps on this page.</p>}
+      {!loading && !stamps.length && !error && <p>{temporary ? 'No temporary stamps on this page.' : 'No saved stamps on this page.'}</p>}
       {!!stamps.length && <ul className="stamp-list">{stamps.map((stamp, index) => <li key={stamp.id}>
         <button type="button" disabled={busy || Boolean(draft?.attempted)} aria-pressed={selectedId === stamp.id} onClick={() => select(stamp)}>
           {typeName(stamp.stamp_type_id)} {index + 1} — X {(stamp.x_coordinate * 100).toFixed(1)}%, Y {(stamp.y_coordinate * 100).toFixed(1)}%
@@ -217,6 +223,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
       </div>}
       {selected && !draft && <div className="stamp-actions">
         <p>Selected: {typeName(selected.stamp_type_id)} on page {selected.page_number}</p>
+        {itemLinks && <StampItemLink key={selected.id} stampId={selected.id} links={itemLinks} disabled={busy} />}
         <button type="button" disabled={!editable || busy} onClick={() => { setDraft({ ...selected, original: selected }); setPlacing(true); setConfirmDelete(false); }}>Move / edit stamp</button>
         <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete stamp</button>
         {confirmDelete && <div role="group" aria-label="Confirm stamp deletion"><p>Delete this stamp?</p><button type="button" disabled={busy} onClick={() => void remove()}>Confirm delete</button><button type="button" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep stamp</button></div>}

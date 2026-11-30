@@ -4,7 +4,8 @@ export const punchItemStatuses = [
   'Ready for Review',
 ] as const;
 
-export type PunchItemStatus = (typeof punchItemStatuses)[number];
+export type PunchItemStatus = (typeof punchItemStatuses)[number] | 'Completed';
+export const punchItemFilterStatuses: readonly PunchItemStatus[] = [...punchItemStatuses, 'Completed'];
 
 export type PunchItemFields = {
   title: string;
@@ -18,10 +19,18 @@ export type PunchItemAttachment = {
   file: File;
 };
 
+export type Contractor = { id: string; name: string };
+export type WorkflowUser = { id: string; name: string };
+export type PunchComment = { id: string; text: string; author: WorkflowUser; createdAt: string; simulated?: boolean };
+export type CompletionApproval = { approvedBy: WorkflowUser; approvedAt: string; simulated: boolean };
+
 export type PunchItem = PunchItemFields & {
   id: string;
   status: PunchItemStatus;
   attachments: PunchItemAttachment[];
+  assignee?: Contractor | null;
+  comments?: PunchComment[];
+  approval?: CompletionApproval | null;
 };
 
 export const emptyPunchItemFields: PunchItemFields = {
@@ -59,7 +68,11 @@ export function updatePunchItemFields(
   id: string,
   fields: PunchItemFields
 ): PunchItem[] {
-  return items.map((item) => (item.id === id ? { ...item, ...fields } : item));
+  return items.map((item) => {
+    if (item.id !== id) return item;
+    const changed = (Object.keys(fields) as (keyof PunchItemFields)[]).some(field => fields[field] !== item[field]);
+    return { ...item, ...fields, ...(changed && item.status === 'Completed' ? { status: 'Ready for Review' as const, approval: null } : {}) };
+  });
 }
 
 export function addPunchItemAttachment(

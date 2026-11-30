@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { filterPunchItems, filterValues, type PunchItemStatusFilter } from './filterPunchItems';
 import { PunchItemForm } from './PunchItemForm';
 import { PunchItemDetails } from './PunchItemDetails';
+import type { PunchWorkflowActions } from './PunchItemWorkflow';
 import {
   emptyPunchItemFields,
   punchItemStatuses,
+  punchItemFilterStatuses,
   type PunchItem,
   type PunchItemFields,
   type PunchItemStatus,
@@ -12,6 +14,9 @@ import {
 import './punchList.css';
 
 type PunchListPageProps = {
+  workflow?: PunchWorkflowActions;
+  selectedItemId?: string | null;
+  onSelectItem?: (id: string) => void;
   items: PunchItem[];
   onAddItem: (fields: PunchItemFields) => void;
   onEditItem: (id: string, fields: PunchItemFields) => void;
@@ -21,6 +26,9 @@ type PunchListPageProps = {
 };
 
 export function PunchListPage({
+  workflow,
+  selectedItemId,
+  onSelectItem,
   items,
   onAddItem,
   onEditItem,
@@ -32,7 +40,9 @@ export function PunchListPage({
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
+  const selectedId = selectedItemId === undefined ? localSelectedId : selectedItemId;
+  const selectItem = onSelectItem ?? setLocalSelectedId;
 
   useEffect(() => {
     if (categoryFilter && !items.some((item) => item.category === categoryFilter)) {
@@ -54,6 +64,7 @@ export function PunchListPage({
 
   return (
     <div className="punch-list">
+      <a href="#reports">Generate PDF Report</a>
       <section className="punch-list-panel" aria-labelledby="new-item-heading">
         <h2 id="new-item-heading">Add an item</h2>
         <PunchItemForm
@@ -77,7 +88,7 @@ export function PunchListPage({
               }
             >
               <option value="All">All</option>
-              {punchItemStatuses.map((status) => (
+              {punchItemFilterStatuses.map((status) => (
                 <option key={status} value={status}>
                   {status}
                 </option>
@@ -132,7 +143,7 @@ export function PunchListPage({
                   <button
                     type="button"
                     className="punch-list-view"
-                    onClick={() => setSelectedId(item.id)}
+                    onClick={() => selectItem(item.id)}
                     aria-label={`View details for ${item.title}`}
                   >
                     View details
@@ -149,6 +160,7 @@ export function PunchListPage({
                       )
                     }
                   >
+                    {item.status === 'Completed' && <option value="Completed" disabled>Completed (approved)</option>}
                     {punchItemStatuses.map((status) => (
                       <option key={status} value={status}>
                         {status}
@@ -165,6 +177,7 @@ export function PunchListPage({
         <PunchItemDetails
           key={selectedItem.id}
           item={selectedItem}
+          workflow={workflow}
           onEditItem={onEditItem}
           onAttachImage={onAttachImage}
           onRemoveImage={onRemoveImage}

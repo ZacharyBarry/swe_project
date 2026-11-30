@@ -6,10 +6,12 @@ import {
 } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { StampPage } from './StampPage';
+import type { StampClient } from './stampApi';
+import type { StampItemLinks } from './stampItemLinks';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange }: { file: File; sheetId?: string | null; disabled?: boolean; onBusyChange: (busy: boolean) => void }) {
+export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange, stampClient, temporary = false, itemLinks }: { file: File; sheetId?: string | null; disabled?: boolean; onBusyChange: (busy: boolean) => void; stampClient?: StampClient; temporary?: boolean; itemLinks?: StampItemLinks }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [error, setError] = useState('');
@@ -82,14 +84,16 @@ export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange
           {error}
         </p>
       ) : pdf ? (
-        <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom} disabled={disabled} onBusyChange={setBusy} />
+        <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom} disabled={disabled} onBusyChange={setBusy} stampClient={stampClient} temporary={temporary} itemLinks={itemLinks} />
       ) : (
         <p className="drawing-message" role="status">
           Opening PDF...
         </p>
       )}
       <p className="drawing-note">
-        {sheetId ? 'This drawing is saved. Reopen it from Saved drawings.' : 'Preview only. Use Save drawing to keep this PDF after refreshing.'}
+        {temporary
+          ? (sheetId ? 'Temporary drawing and stamps are kept in memory for this session only. Reopen from Temporary drawings; refreshing clears them.' : 'Preview only. Choose Keep for this session to enable temporary stamps.')
+          : (sheetId ? 'This drawing is saved. Reopen it from Saved drawings.' : 'Preview only. Use Save drawing to keep this PDF after refreshing.')}
       </p>
     </div>
   );

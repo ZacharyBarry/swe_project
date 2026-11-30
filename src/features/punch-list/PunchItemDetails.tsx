@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { PunchItemForm } from './PunchItemForm';
+import { PunchItemWorkflow, type PunchWorkflowActions } from './PunchItemWorkflow';
 import {
   isSupportedImage,
   punchItemStatuses,
@@ -10,6 +11,7 @@ import {
 } from './punchItems';
 
 type PunchItemDetailsProps = {
+  workflow?: PunchWorkflowActions;
   item: PunchItem;
   onEditItem: (id: string, fields: PunchItemFields) => void;
   onAttachImage: (id: string, file: File) => void;
@@ -60,6 +62,7 @@ function ImagePreview({
 }
 
 export function PunchItemDetails({
+  workflow,
   item,
   onEditItem,
   onAttachImage,
@@ -128,6 +131,7 @@ export function PunchItemDetails({
                 onStatusChange(item.id, event.target.value as PunchItemStatus)
               }
             >
+              {item.status === 'Completed' && <option value="Completed" disabled>Completed (approved)</option>}
               {punchItemStatuses.map((status) => (
                 <option key={status} value={status}>{status}</option>
               ))}
@@ -138,6 +142,7 @@ export function PunchItemDetails({
           </button>
         </>
       )}
+      {workflow && <PunchItemWorkflow item={item} actions={workflow} />}
       <div className="punch-list-attachments">
         <h3>Images ({item.attachments.length})</h3>
         <label htmlFor="punch-item-image">Attach a JPEG or PNG image</label>

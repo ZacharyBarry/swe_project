@@ -41,3 +41,12 @@ export function saveStamp(sheetId: string, page: number, draft: Draft): Promise<
 export const removeStamp = (sheetId: string, stamp: Stamp) => request<void>(`/api/sheets/${sheetId}/stamps/${stamp.id}`, {
   method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: stamp.version }),
 });
+
+// The viewer uses the same controls for API-backed and temporary demo stamps.
+export type StampClient = {
+  loadStamps: typeof loadStamps;
+  loadTypes: typeof loadTypes;
+  saveStamp: typeof saveStamp;
+  removeStamp: typeof removeStamp;
+};
+export const apiStampClient: StampClient = { loadStamps, loadTypes, saveStamp, removeStamp };

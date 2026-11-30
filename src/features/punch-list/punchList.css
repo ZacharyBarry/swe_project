@@ -3,6 +3,16 @@
   gap: 20px;
 }
 
+.punch-workflow { margin-top: 24px; border-top: 1px solid #d8dad4; padding-top: 20px; }
+.punch-workflow section { margin-bottom: 24px; }
+.punch-workflow label { display: grid; gap: 8px; max-width: 640px; }
+.punch-comments { padding-left: 24px; }
+.punch-comments li { margin-bottom: 16px; padding: 12px; background: white; border: 1px solid #d8dad4; }
+.punch-comments time { display: block; margin-top: 4px; color: #656a6c; font-size: 12px; }
+.punch-comments p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.punch-approval { padding: 12px 16px; border: 1px solid #a7ba95; background: #f0f5e9; }
+.punch-list-panel button:disabled { opacity: .55; cursor: default; }
+
 .punch-list-panel {
   padding: 26px;
   border: 1px solid #d8dad4;

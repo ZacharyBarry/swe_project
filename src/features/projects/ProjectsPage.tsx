@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { localDemoMode, localProjects } from './localDemoProjects';
 export type Project = { id: string; name: string };
 export async function projectRequest(path = '', method = 'GET', name?: string) {
+  if (localDemoMode) return localProjects.request(path, method, name);
   const response = await fetch('/api/projects' + path, {
     method, headers: { 'Content-Type': 'application/json' },
     body: name === undefined ? undefined : JSON.stringify({ name }),

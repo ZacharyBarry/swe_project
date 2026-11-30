@@ -1,5 +1,5 @@
 
-export function ProjectOverview({ name }: { name: string }) {
+export function ProjectOverview({ name, temporary = false }: { name: string; temporary?: boolean }) {
   return (
     <>
       <section className="project-summary" aria-labelledby="project-name">
@@ -51,8 +51,9 @@ export function ProjectOverview({ name }: { name: string }) {
         </div>
       </section>
       <p className="prototype-note">
-        Use Save drawing to keep PDFs in this project. Punch-list items are temporary and are lost
-        when this page is refreshed.
+        {temporary
+          ? 'This is a temporary local project. Projects, drawings, stamps, punch-list items, and photos are lost when this page is refreshed. Use Keep for this session on Drawings to try temporary stamps.'
+          : 'Use Save drawing to keep PDFs in this project. Punch-list items are temporary and are lost when this page is refreshed.'}
       </p>
     </>
   );
