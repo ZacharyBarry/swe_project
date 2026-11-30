@@ -15,7 +15,8 @@ export function DrawingsPage() {
   const [file, setFile] = useState<File | null>(null);
   const [selection, setSelection] = useState(0);
   const [sheets, setSheets] = useState<Sheet[]>([]);
-  const [saved, setSaved] = useState(false);
+  const [sheetId, setSheetId] = useState<string | null>(null);
+  const [stampBusy, setStampBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -35,7 +36,7 @@ export function DrawingsPage() {
     event.target.value = '';
     if (!selected) return;
     if (!selected.name.toLowerCase().endsWith('.pdf')) { setError('Choose a PDF file.'); return; }
-    setError(''); setMessage(''); setSaved(false);
+    setError(''); setMessage(''); setSheetId(null);
     setFile(selected); setSelection((n) => n + 1);
   }
 
@@ -49,7 +50,7 @@ export function DrawingsPage() {
       }));
       const sheet: Sheet = await response.json();
       setSheets((previous) => [sheet, ...previous]);
-      setSaved(true); setMessage('Drawing saved. You can reopen it from Saved drawings after refreshing.');
+      setSheetId(sheet.id); setMessage('Drawing saved. You can reopen it from Saved drawings after refreshing.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save drawing.'); }
     finally { setBusy(false); }
   }
@@ -59,7 +60,7 @@ export function DrawingsPage() {
     try {
       const response = await checkResponse(await fetch(`/api/sheets/${sheet.id}/file`));
       setFile(new File([await response.blob()], sheet.filename, { type: 'application/pdf' }));
-      setSelection((n) => n + 1); setSaved(true);
+      setSelection((n) => n + 1); setSheetId(sheet.id);
       setMessage('Opened saved drawing.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not open drawing.'); }
     finally { setBusy(false); }
@@ -72,9 +73,9 @@ export function DrawingsPage() {
           <label htmlFor="drawing-file">Open a drawing</label>
           <p>Choose a PDF to preview, then save it to this project. Maximum 10 MB.</p>
         </div>
-        <input id="drawing-file" type="file" accept=".pdf,application/pdf" onChange={chooseFile} disabled={busy || loading} />
-        <button type="button" onClick={saveFile} disabled={!file || saved || busy || loading}>
-          {saved ? 'Saved' : 'Save drawing'}
+        <input id="drawing-file" type="file" accept=".pdf,application/pdf" onChange={chooseFile} disabled={busy || stampBusy || loading} />
+        <button type="button" onClick={saveFile} disabled={!file || Boolean(sheetId) || busy || stampBusy || loading}>
+          {sheetId ? 'Saved' : 'Save drawing'}
         </button>
       </div>
       {busy && <p role="status">Working...</p>}
@@ -84,11 +85,11 @@ export function DrawingsPage() {
         <h2>Saved drawings</h2>
         {loading ? <p role="status">Loading drawings...</p> : sheets.length === 0 ? <p>No saved drawings loaded.</p> : (
           <ul>{sheets.map((sheet) => <li key={sheet.id}>
-            <button type="button" disabled={busy} onClick={() => openSheet(sheet)}>{sheet.filename}</button>
+            <button type="button" disabled={busy || stampBusy} onClick={() => openSheet(sheet)}>{sheet.filename}</button>
           </li>)}</ul>
         )}
       </div>
-      {file ? <PdfViewer key={selection} file={file} saved={saved} /> : (
+      {file ? <PdfViewer key={selection} file={file} sheetId={sheetId} disabled={busy} onBusyChange={setStampBusy} /> : (
         <div className="drawing-empty"><h2>No drawing selected</h2><p>Choose a PDF or open a saved drawing.</p></div>
       )}
     </section>

@@ -5,7 +5,7 @@
 The browser sends the PDF to Express. Express saves the file in Supabase Storage
 and its filename/project/storage path in the Supabase PostgreSQL `sheets` table.
 One seeded Campus renovation project is used for now. Punch-list items are still
-session-only. Login, roles, project creation, and stamps are separate next steps.
+session-only. Login, roles, project creation, and stamp-to-item linking are separate next steps.
 
 This is a local development setup. Keep the backend bound to 127.0.0.1; do not
 deploy it publicly before adding login and project permissions. The secret key
@@ -22,6 +22,9 @@ Open the project's SQL Editor, start a new query, paste `supabase/setup.sql`, an
 run it. This creates `projects`, `sheets`, one sample project, and a private
 `drawings` bucket limited to PDFs up to 10 MB. It enables row-level security
 without anonymous access policies; requests go through Express.
+Then run `supabase/migrations/202611230001_saved_stamps.sql` in the same SQL Editor.
+It retains existing drawings and adds stamp types, stamps, and verified PDF page counts.
+This migration is required even if the base setup was run previously.
 
 This starter uses UUID IDs, not the integer IDs proposed in the old SDD.
 Agree on that with teammates before building stamps/items. It uses Supabase's
@@ -72,6 +75,12 @@ Port 5173 must be free (stop the old dev server if needed).
 
 If the database insert fails after uploading, Express tries to remove the file.
 If that cleanup also fails, the backend prints the storage path for manual cleanup.
+
+## Saved stamps
+
+Open a saved PDF, choose Place stamp, click/tap a point, and choose Save stamp.
+Refresh and reopen the same drawing to verify the stamp remains. The viewer has
+Fit width, zoom, scroll/drag panning, and move/delete controls. See STAMPS.md.
 
 ## Files to understand
 

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { app, createApp } from './app.js';
 import { TEST_PROJECT_ID, type DrawingStore, type Sheet } from './drawings.js';
+import { testPdf } from '../tests/testPdf.js';
 
 async function withStore(store: DrawingStore, run: (base: string) => Promise<void>) {
   const server = createApp(store).listen(0, '127.0.0.1');
@@ -27,7 +28,7 @@ test('uploaded PDF is listed and can be reopened through a separate request', as
     },
   };
   await withStore(store, async (base) => {
-    const pdf = '%PDF-1.7\nsample test bytes';
+    const pdf = await testPdf();
     const upload = await fetch(`${base}/api/sheets?filename=Floor%20plan.pdf`, {
       method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: pdf,
     });
@@ -38,7 +39,7 @@ test('uploaded PDF is listed and can be reopened through a separate request', as
     const file = await fetch(`${base}/api/sheets/${list[0].id}/file`);
     assert.equal(file.status, 200);
     assert.match(file.headers.get('content-type') ?? '', /application\/pdf/);
-    assert.equal(await file.text(), pdf);
+    assert.deepEqual(Buffer.from(await file.arrayBuffer()), pdf);
     assert.equal((await fetch(`${base}/api/sheets/00000000-0000-4000-8000-000000000003/file`)).status, 404);
   });
 });
@@ -74,7 +75,7 @@ test('storage failures return an error rather than a saved result', async () => 
   await withStore(store, async (base) => {
     assert.equal((await fetch(`${base}/api/sheets`)).status, 502);
     const upload = await fetch(`${base}/api/sheets?filename=test.pdf`, {
-      method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: '%PDF-1.7',
+      method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: await testPdf(),
     });
     assert.equal(upload.status, 502);
     assert.ok((await upload.json()).error);

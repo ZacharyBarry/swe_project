@@ -1,11 +1,16 @@
 import express from 'express';
 import { createDrawingStore, MAX_PDF_BYTES, type DrawingStore } from './drawings.js';
+import { createStampStore, type StampStore } from './stamps.js';
+import { stampRoutes } from './stampRoutes.js';
+import { HttpError } from './httpError.js';
+import { readPageCount } from './pdfMetadata.js';
 
-export function createApp(providedStore?: DrawingStore) {
+export function createApp(providedStore?: DrawingStore, providedStamps?: StampStore) {
   const app = express();
   app.disable('x-powered-by');
   let store = providedStore;
   const drawings = () => store ??= createDrawingStore();
+  let stampStore = providedStamps;
   // Local development only until login/project permissions are implemented.
   app.use('/api', (req, res, next) => {
     const origin = req.headers.origin;
@@ -25,11 +30,13 @@ export function createApp(providedStore?: DrawingStore) {
     if (!filename || filename.length > 255 || !filename.toLowerCase().endsWith('.pdf')) {
       res.status(400).json({ error: 'Choose a PDF filename of at most 255 characters.' }); return;
     }
-    // A basic signature check; the viewer still handles corrupt/locked PDFs.
     if (!Buffer.isBuffer(req.body) || req.body.length < 5 || req.body.subarray(0, 5).toString() !== '%PDF-') {
       res.status(400).json({ error: 'The file must be a nonempty PDF.' }); return;
     }
-    try { res.status(201).json(await drawings().save(filename, req.body)); } catch (error) { next(error); }
+    try {
+      const pageCount = await readPageCount(req.body);
+      res.status(201).json(await drawings().save(filename, req.body, pageCount));
+    } catch (error) { next(error); }
   });
   app.get('/api/sheets/:id/file', async (req, res, next) => {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
@@ -42,16 +49,19 @@ export function createApp(providedStore?: DrawingStore) {
       res.type('application/pdf').send(Buffer.from(file.bytes));
     } catch (error) { next(error); }
   });
+  app.use('/api', stampRoutes(() => stampStore ??= createStampStore()));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not implemented' }));
   const errorHandler: express.ErrorRequestHandler = (error, _req, res, _next) => {
+    if (error instanceof HttpError) { res.status(error.status).json({ error: error.message }); return; }
+    if (error.type === 'entity.parse.failed') { res.status(400).json({ error: 'Invalid JSON request.' }); return; }
     if (error.type === 'entity.too.large') {
-      res.status(413).json({ error: 'PDFs must be 10 MB or smaller.' }); return;
+      res.status(413).json({ error: error.limit === MAX_PDF_BYTES ? 'PDFs must be 10 MB or smaller.' : 'Stamp requests must be 16 KB or smaller.' }); return;
     }
-    if (!providedStore && (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY)) {
+    if (!providedStore && !providedStamps && (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY)) {
       res.status(503).json({ error: 'Supabase is not configured. Follow README.md and restart the backend.' }); return;
     }
-    console.error('Drawing request failed:', error.message ?? 'Unknown service error');
-    res.status(502).json({ error: 'Could not access saved drawings. Check the Supabase setup and backend terminal, then try again.' });
+    console.error('Drawing/stamp request failed:', error.message ?? 'Unknown service error');
+    res.status(502).json({ error: 'Could not access saved drawings or stamps. Check the Supabase setup and stamp migration, then reload.' });
   };
   app.use(errorHandler);
   return app;

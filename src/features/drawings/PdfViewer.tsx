@@ -5,14 +5,17 @@ import {
   type PDFDocumentProxy,
 } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { PdfPage } from './PdfPage';
+import { StampPage } from './StampPage';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export function PdfViewer({ file, saved = false }: { file: File; saved?: boolean }) {
+export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange }: { file: File; sheetId?: string | null; disabled?: boolean; onBusyChange: (busy: boolean) => void }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [error, setError] = useState('');
+  const [zoom, setZoom] = useState(1);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { onBusyChange(busy); return () => onBusyChange(false); }, [busy, onBusyChange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,7 +53,7 @@ export function PdfViewer({ file, saved = false }: { file: File; saved?: boolean
           <div className="pdf-pagination" aria-label="PDF pages">
             <button
               type="button"
-              disabled={pageNumber === 1}
+              disabled={disabled || busy || pageNumber === 1}
               onClick={() => setPageNumber(pageNumber - 1)}
             >
               Previous
@@ -60,7 +63,7 @@ export function PdfViewer({ file, saved = false }: { file: File; saved?: boolean
             </span>
             <button
               type="button"
-              disabled={pageNumber === pdf.numPages}
+              disabled={disabled || busy || pageNumber === pdf.numPages}
               onClick={() => setPageNumber(pageNumber + 1)}
             >
               Next
@@ -68,19 +71,25 @@ export function PdfViewer({ file, saved = false }: { file: File; saved?: boolean
           </div>
         )}
       </div>
+      {pdf && <div className="pdf-zoom" aria-label="Drawing zoom">
+        <button type="button" disabled={zoom <= .5} onClick={() => setZoom(z => Math.max(.5, z - .25))}>Zoom out</button>
+        <span aria-live="polite">{Math.round(zoom * 100)}% of fitted width</span>
+        <button type="button" disabled={zoom >= 3} onClick={() => setZoom(z => Math.min(3, z + .25))}>Zoom in</button>
+        <button type="button" onClick={() => setZoom(1)}>Fit width</button>
+      </div>}
       {error ? (
         <p className="drawing-error" role="alert">
           {error}
         </p>
       ) : pdf ? (
-        <PdfPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} />
+        <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} disabled={disabled} onBusyChange={setBusy} />
       ) : (
         <p className="drawing-message" role="status">
           Opening PDF...
         </p>
       )}
       <p className="drawing-note">
-        {saved ? 'This drawing is saved. Reopen it from Saved drawings.' : 'Preview only. Use Save drawing to keep this PDF after refreshing.'}
+        {sheetId ? 'This drawing is saved. Reopen it from Saved drawings.' : 'Preview only. Use Save drawing to keep this PDF after refreshing.'}
       </p>
     </div>
   );
