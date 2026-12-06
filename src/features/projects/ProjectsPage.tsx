@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { localDemoMode, localProjects } from './localDemoProjects';
+import { demoSession } from '../demo/demoAuth';
+import { createDemoProjectRequest } from '../demo/demoActions';
+const demoProjectRequest = createDemoProjectRequest(localProjects, demoSession);
 export type Project = { id: string; name: string };
 export async function projectRequest(path = '', method = 'GET', name?: string) {
-  if (localDemoMode) return localProjects.request(path, method, name);
+  if (localDemoMode) return demoProjectRequest(path, method, name);
   const response = await fetch('/api/projects' + path, {
     method, headers: { 'Content-Type': 'application/json' },
     body: name === undefined ? undefined : JSON.stringify({ name }),
@@ -13,7 +16,7 @@ export async function projectRequest(path = '', method = 'GET', name?: string) {
   }
   return response.status === 204 ? null : response.json();
 }
-export function ProjectsPage({ onOpen }: { onOpen: (project: Project) => void }) {
+export function ProjectsPage({ onOpen, canManage = true }: { onOpen: (project: Project) => void; canManage?: boolean }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [editing, setEditing] = useState<Project | null>(null);
   const [name, setName] = useState('');
@@ -30,6 +33,7 @@ export function ProjectsPage({ onOpen }: { onOpen: (project: Project) => void })
   useEffect(() => { void load(); }, []);
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (!canManage) { setError('Only the demo Admin/Owner can manage projects.'); return; }
     if (!name.trim()) { setError('Enter a project name.'); return; }
     setBusy(true); setError(''); setMessage('');
     try {
@@ -40,6 +44,7 @@ export function ProjectsPage({ onOpen }: { onOpen: (project: Project) => void })
     finally { setBusy(false); }
   }
   async function remove(project: Project) {
+    if (!canManage) { setError('Only the demo Admin/Owner can manage projects.'); return; }
     if (!window.confirm('Delete "' + project.name + '"? This cannot be undone. Any temporary punch-list items will be lost.')) return;
     setBusy(true); setError(''); setMessage('');
     try {
@@ -51,13 +56,14 @@ export function ProjectsPage({ onOpen }: { onOpen: (project: Project) => void })
     finally { setBusy(false); }
   }
   return <section className="projects-home">
-    <form className="project-summary project-form" onSubmit={save}>
+    {canManage && <form className="project-summary project-form" onSubmit={save}>
       <h2>{editing ? 'Edit project' : 'Add a project'}</h2>
       <label htmlFor="project-name-input">Project name</label>
       <input id="project-name-input" value={name} onChange={event => setName(event.target.value)} maxLength={100} required disabled={busy} />
       <div className="project-actions"><button disabled={busy || loading}>{editing ? 'Save changes' : 'Create project'}</button>
       {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setName(''); }}>Cancel</button>}</div>
-    </form>
+    </form>}
+    {!canManage && <p>Open a shared demo project below. Only Admin/Owner can create, rename or delete projects.</p>}
     {error && <p role="alert">{error} <button onClick={load} disabled={busy || loading}>Retry</button></p>}
     {message && <p role="status">{message}</p>}
     <h2>Your projects</h2>
@@ -66,8 +72,8 @@ export function ProjectsPage({ onOpen }: { onOpen: (project: Project) => void })
       <h3 className="tool-description">{project.name}</h3>
       <div className="project-actions">
         <button disabled={busy} onClick={() => onOpen(project)}>Open project</button>
-        <button disabled={busy} onClick={() => { setEditing(project); setName(project.name); document.getElementById('project-name-input')?.focus(); }}>Edit</button>
-        <button disabled={busy} onClick={() => remove(project)}>Delete</button>
+        {canManage && <button disabled={busy} onClick={() => { setEditing(project); setName(project.name); document.getElementById('project-name-input')?.focus(); }}>Edit</button>}
+        {canManage && <button disabled={busy} onClick={() => remove(project)}>Delete</button>}
       </div>
     </article>)}
   </section>;

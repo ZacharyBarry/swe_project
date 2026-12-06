@@ -8,7 +8,7 @@
     "dev:server": "tsx watch server/src/index.ts",
     "build": "tsc --noEmit && vite build && tsc -p server/tsconfig.json",
     "start:server": "node server/dist/index.js",
-    "test": "tsx --test server/src/*.test.ts src/features/punch-list/*.test.ts src/features/drawings/*.test.ts src/features/projects/*.test.ts"
+    "test": "tsx --test server/src/*.test.ts src/features/punch-list/*.test.ts src/features/drawings/*.test.ts src/features/projects/*.test.ts src/features/demo/*.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

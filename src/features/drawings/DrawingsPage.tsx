@@ -3,6 +3,9 @@ import { PdfViewer } from './PdfViewer';
 import { localDemoMode } from '../projects/localDemoProjects';
 import { localDrawingStore } from './localDemoDrawings';
 import type { ProjectItemScope, StampItemLinks } from './stampItemLinks';
+import { guardDemoDrawings } from '../demo/demoActions';
+import { demoSession } from '../demo/demoAuth';
+import { allowControl, type DemoAccess } from '../demo/demoPermissions';
 import './drawings.css';
 
 type Sheet = { id: string; filename: string; created_at: string };
@@ -14,8 +17,10 @@ async function checkResponse(response: Response) {
   return response;
 }
 
-export function DrawingsPage({ projectId, itemScope, onViewLinkedItem }: { projectId: string; itemScope?: ProjectItemScope; onViewLinkedItem?: (itemId: string) => void }) {
-  const demo = useMemo(() => localDemoMode ? localDrawingStore.forProject(projectId) : null, [projectId]);
+export function DrawingsPage({ projectId, itemScope, onViewLinkedItem, demoAccess }: { projectId: string; itemScope?: ProjectItemScope; onViewLinkedItem?: (itemId: string) => void; demoAccess?: DemoAccess }) {
+  const demo = useMemo(() => localDemoMode ? guardDemoDrawings(localDrawingStore.forProject(projectId), demoSession, projectId) : null, [projectId]);
+  const canUpload = allowControl(demoAccess, 'upload-drawing');
+  const canWriteStamps = allowControl(demoAccess, 'write-stamp');
   const [file, setFile] = useState<File | null>(null);
   const [selection, setSelection] = useState(0);
   const [sheets, setSheets] = useState<Sheet[]>([]);
@@ -42,6 +47,7 @@ export function DrawingsPage({ projectId, itemScope, onViewLinkedItem }: { proje
   }, [projectId, demo]);
 
   function chooseFile(event: ChangeEvent<HTMLInputElement>) {
+    if (!canUpload) { setError('Only the demo Admin/Owner can select new drawing files. Reopen a temporary drawing below.'); return; }
     const selected = event.target.files?.[0];
     event.target.value = '';
     if (!selected) return;
@@ -90,11 +96,12 @@ export function DrawingsPage({ projectId, itemScope, onViewLinkedItem }: { proje
           <label htmlFor="drawing-file">Open a drawing</label>
           <p>{demo ? 'Choose a PDF to preview, then keep it for this session to add temporary stamps. Maximum 10 MB.' : 'Choose a PDF to preview, then save it to this project. Maximum 10 MB.'}</p>
         </div>
-        <input id="drawing-file" type="file" accept=".pdf,application/pdf" onChange={chooseFile} disabled={busy || stampBusy || loading} />
-        <button type="button" onClick={saveFile} disabled={!file || Boolean(sheetId) || busy || stampBusy || loading}>
+        <input id="drawing-file" type="file" accept=".pdf,application/pdf" onChange={chooseFile} disabled={!canUpload || busy || stampBusy || loading} />
+        <button type="button" onClick={saveFile} disabled={!canUpload || !file || Boolean(sheetId) || busy || stampBusy || loading}>
           {demo ? (sheetId ? 'Kept for this session' : 'Keep for this session') : (sheetId ? 'Saved' : 'Save drawing')}
         </button>
       </div>
+      {!canUpload && <p>Only Admin/Owner can add PDFs. You can view this project's temporary drawings below.</p>}
       {busy && <p role="status">Working...</p>}
       {error && <p className="drawing-error" role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
@@ -106,7 +113,7 @@ export function DrawingsPage({ projectId, itemScope, onViewLinkedItem }: { proje
           </li>)}</ul>
         )}
       </div>
-      {file ? <PdfViewer key={selection} file={file} sheetId={sheetId} disabled={busy} onBusyChange={setStampBusy} stampClient={demo?.stamps} temporary={Boolean(demo)} itemLinks={itemLinks} /> : (
+      {file ? <PdfViewer key={selection} file={file} sheetId={sheetId} disabled={busy} onBusyChange={setStampBusy} stampClient={demo?.stamps} temporary={Boolean(demo)} itemLinks={itemLinks} canWriteStamps={canWriteStamps} /> : (
         <div className="drawing-empty"><h2>No drawing selected</h2><p>{demo ? 'Choose a PDF or reopen a temporary drawing.' : 'Choose a PDF or open a saved drawing.'}</p></div>
       )}
     </section>

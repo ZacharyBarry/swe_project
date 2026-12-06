@@ -3,6 +3,7 @@ import { filterPunchItems, filterValues, type PunchItemStatusFilter } from './fi
 import { PunchItemForm } from './PunchItemForm';
 import { PunchItemDetails } from './PunchItemDetails';
 import type { PunchWorkflowActions } from './PunchItemWorkflow';
+import { allowControl, type DemoAccess } from '../demo/demoPermissions';
 import {
   emptyPunchItemFields,
   punchItemStatuses,
@@ -14,6 +15,7 @@ import {
 import './punchList.css';
 
 type PunchListPageProps = {
+  demoAccess?: DemoAccess;
   workflow?: PunchWorkflowActions;
   selectedItemId?: string | null;
   onSelectItem?: (id: string) => void;
@@ -26,6 +28,7 @@ type PunchListPageProps = {
 };
 
 export function PunchListPage({
+  demoAccess,
   workflow,
   selectedItemId,
   onSelectItem,
@@ -64,8 +67,8 @@ export function PunchListPage({
 
   return (
     <div className="punch-list">
-      <a href="#reports">Generate PDF Report</a>
-      <section className="punch-list-panel" aria-labelledby="new-item-heading">
+      {allowControl(demoAccess, 'export-report') && <a href="#reports">Generate PDF Report</a>}
+      {allowControl(demoAccess, 'create-item') && <section className="punch-list-panel" aria-labelledby="new-item-heading">
         <h2 id="new-item-heading">Add an item</h2>
         <PunchItemForm
           idPrefix="new-item"
@@ -74,7 +77,8 @@ export function PunchListPage({
           onSave={onAddItem}
           resetAfterSave
         />
-      </section>
+      </section>}
+      {demoAccess?.user.role === 'contractor' && <p>Contractor demo: you can document only items assigned to your account. Other items are read-only.</p>}
 
       <section className="punch-list-panel" aria-labelledby="items-heading">
         <h2 id="items-heading">Items ({items.length})</h2>
@@ -152,6 +156,7 @@ export function PunchListPage({
                 <label>
                   Status
                   <select
+                    disabled={!allowControl(demoAccess, 'document-item', item)}
                     value={item.status}
                     onChange={(event) =>
                       onStatusChange(
@@ -178,6 +183,7 @@ export function PunchListPage({
           key={selectedItem.id}
           item={selectedItem}
           workflow={workflow}
+          demoAccess={demoAccess}
           onEditItem={onEditItem}
           onAttachImage={onAttachImage}
           onRemoveImage={onRemoveImage}

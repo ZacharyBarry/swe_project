@@ -6,6 +6,6 @@ export function LocalDemoBanner() {
     <strong>Local demo mode - temporary data</strong>
     <p>Projects, drawings, stamps, punch-list items, and photos exist only in this browser session and are lost on refresh.
       Nothing is saved to Supabase. Stamps are temporary overlays; the original PDF is unchanged.</p>
-    <p>Assignments, comment authors, and final approval are simulated for the presentation. No secure role-based authorization is provided.</p>
+    <p>Login and role restrictions are simulated for testing. Public demo accounts share projects; the browser checks roles and assignments, not a secure backend.</p>
   </aside>;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { PunchItemForm } from './PunchItemForm';
 import { PunchItemWorkflow, type PunchWorkflowActions } from './PunchItemWorkflow';
+import { allowControl, type DemoAccess } from '../demo/demoPermissions';
 import {
   isSupportedImage,
   punchItemStatuses,
@@ -11,6 +12,7 @@ import {
 } from './punchItems';
 
 type PunchItemDetailsProps = {
+  demoAccess?: DemoAccess;
   workflow?: PunchWorkflowActions;
   item: PunchItem;
   onEditItem: (id: string, fields: PunchItemFields) => void;
@@ -22,9 +24,11 @@ type PunchItemDetailsProps = {
 function ImagePreview({
   attachment,
   onRemove,
+  canRemove = true,
 }: {
   attachment: PunchItemAttachment;
   onRemove: () => void;
+  canRemove?: boolean;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -49,19 +53,20 @@ function ImagePreview({
         <p>Loading preview...</p>
       )}
       <span>{attachment.file.name}</span>
-      <button
+      {canRemove && <button
         type="button"
         className="punch-list-secondary"
         onClick={onRemove}
         aria-label={`Remove ${attachment.file.name}`}
       >
         Remove image
-      </button>
+      </button>}
     </li>
   );
 }
 
 export function PunchItemDetails({
+  demoAccess,
   workflow,
   item,
   onEditItem,
@@ -72,6 +77,8 @@ export function PunchItemDetails({
   const [editing, setEditing] = useState(false);
   const [imageError, setImageError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
+  const canEdit = allowControl(demoAccess, 'edit-item', item);
+  const canDocument = allowControl(demoAccess, 'document-item', item);
 
   useEffect(() => {
     heading.current?.focus();
@@ -97,7 +104,7 @@ export function PunchItemDetails({
   return (
     <section className="punch-list-panel punch-list-details" aria-labelledby="item-details-heading">
       <h2 id="item-details-heading" ref={heading} tabIndex={-1}>Item details</h2>
-      {editing ? (
+      {editing && canEdit ? (
         <PunchItemForm
           key={item.id}
           idPrefix="edit-item"
@@ -126,6 +133,7 @@ export function PunchItemDetails({
           <label className="punch-list-detail-status">
             Status
             <select
+              disabled={!canDocument}
               value={item.status}
               onChange={(event) =>
                 onStatusChange(item.id, event.target.value as PunchItemStatus)
@@ -137,9 +145,9 @@ export function PunchItemDetails({
               ))}
             </select>
           </label>
-          <button type="button" className="punch-list-edit" onClick={() => setEditing(true)}>
+          {canEdit && <button type="button" className="punch-list-edit" onClick={() => setEditing(true)}>
             Edit item
-          </button>
+          </button>}
         </>
       )}
       {workflow && <PunchItemWorkflow item={item} actions={workflow} />}
@@ -150,6 +158,7 @@ export function PunchItemDetails({
           id="punch-item-image"
           type="file"
           accept="image/jpeg,image/png"
+          disabled={!canDocument}
           onChange={chooseImage}
         />
         {imageError && <p className="punch-list-error" role="alert">{imageError}</p>}
@@ -162,6 +171,7 @@ export function PunchItemDetails({
                 key={attachment.id}
                 attachment={attachment}
                 onRemove={() => onRemoveImage(item.id, attachment.id)}
+                canRemove={canDocument}
               />
             ))}
           </ul>

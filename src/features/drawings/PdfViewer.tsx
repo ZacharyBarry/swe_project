@@ -11,7 +11,7 @@ import type { StampItemLinks } from './stampItemLinks';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange, stampClient, temporary = false, itemLinks }: { file: File; sheetId?: string | null; disabled?: boolean; onBusyChange: (busy: boolean) => void; stampClient?: StampClient; temporary?: boolean; itemLinks?: StampItemLinks }) {
+export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange, stampClient, temporary = false, itemLinks, canWriteStamps = true }: { file: File; sheetId?: string | null; disabled?: boolean; onBusyChange: (busy: boolean) => void; stampClient?: StampClient; temporary?: boolean; itemLinks?: StampItemLinks; canWriteStamps?: boolean }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [error, setError] = useState('');
@@ -84,7 +84,7 @@ export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange
           {error}
         </p>
       ) : pdf ? (
-        <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom} disabled={disabled} onBusyChange={setBusy} stampClient={stampClient} temporary={temporary} itemLinks={itemLinks} />
+        <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom} disabled={disabled} onBusyChange={setBusy} stampClient={stampClient} temporary={temporary} itemLinks={itemLinks} canWriteStamps={canWriteStamps} />
       ) : (
         <p className="drawing-message" role="status">
           Opening PDF...

@@ -3,8 +3,12 @@ import { LocalDemoBanner } from './features/projects/LocalDemoBanner';
 import { localDemoMode } from './features/projects/localDemoProjects';
 import { ReportPage } from './features/punch-list/ReportPage';
 import { selectProjectItems } from './features/punch-list/projectReportData';
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
-import { addPunchComment, assignPunchItem, changePunchItemStatus, demoApprover, demoCommentAuthors, demoContractors, simulateCompletionApproval } from './features/punch-list/punchWorkflow';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
+import { changePunchItemStatus, demoApprover, demoContractors } from './features/punch-list/punchWorkflow';
+import { DemoLogin, DemoUserBar } from './features/demo/DemoLogin';
+import { demoSession, type DemoUser } from './features/demo/demoAuth';
+import { allowControl, demoActor, requireDemoPermission, type DemoAccess } from './features/demo/demoPermissions';
+import { createDemoItemActions } from './features/demo/demoActions';
 import { ProjectOverview } from './features/projects/ProjectOverview';
 import { Sidebar } from './components/Sidebar';
 import { pages, readPage, type Page } from './navigation';
@@ -25,15 +29,32 @@ import {
 export function App() {
   const [itemsByProject, setItemsByProject] = useState<Record<string, PunchItem[]>>({});
   const [project, setProject] = useState<Project | null>(null);
-  if (!project) return <div className="app"><Sidebar currentPage="projects" /><div className="workspace"><main><LocalDemoBanner /><h1>Projects</h1><p>Create a project or open an existing workspace.</p><ProjectsPage onOpen={value => { window.location.hash = 'overview'; setProject(value); }} /></main></div></div>;
-  return <ProjectWorkspace key={project.id} project={project} onHome={() => setProject(null)} punchItems={selectProjectItems(project.id, itemsByProject)} setPunchItems={update => setItemsByProject(previous => ({ ...previous, [project.id]: typeof update === 'function' ? update(previous[project.id] || []) : update }))} />;
+  const user = useSyncExternalStore(demoSession.subscribe, demoSession.getUser, demoSession.getUser);
+  function logout() {
+    demoSession.logout();
+    setProject(null);
+    window.location.hash = 'projects';
+  }
+  // The data-owning App stays mounted on logout. Only its workspace/login UI
+  // changes, so projects, files, links, and punch items survive account switches.
+  if (localDemoMode && !user) return <main><LocalDemoBanner /><DemoLogin /></main>;
+  const demoUser = localDemoMode && user ? user : undefined;
+  if (!project) return <div className="app"><Sidebar currentPage="projects" /><div className="workspace"><main><LocalDemoBanner />{demoUser && <DemoUserBar user={demoUser} onLogout={logout} />}<h1>Projects</h1><p>Create a project or open an existing workspace.</p><ProjectsPage canManage={!demoUser || demoUser.role === 'owner'} onOpen={value => { if (localDemoMode) requireDemoPermission(demoSession.requireUser(), 'view-project', value.id); window.location.hash = 'overview'; setProject(value); }} /></main></div></div>;
+  return <ProjectWorkspace key={`${project.id}:${demoUser?.id ?? 'api'}`} project={project} demoUser={demoUser} onLogout={logout} onHome={() => setProject(null)} punchItems={selectProjectItems(project.id, itemsByProject)} setPunchItems={update => setItemsByProject(previous => ({ ...previous, [project.id]: typeof update === 'function' ? update(previous[project.id] || []) : update }))} />;
 }
-function ProjectWorkspace({ project, onHome, punchItems, setPunchItems }: { project: Project; onHome: () => void; punchItems: PunchItem[]; setPunchItems: Dispatch<SetStateAction<PunchItem[]>> }) {
+function ProjectWorkspace({ project, demoUser, onLogout, onHome, punchItems, setPunchItems }: { project: Project; demoUser?: DemoUser; onLogout: () => void; onHome: () => void; punchItems: PunchItem[]; setPunchItems: Dispatch<SetStateAction<PunchItem[]>> }) {
   const [page, setPage] = useState<Page>(readPage);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const contractors = useMemo(() => localDemoMode ? demoContractors(project.id) : [], [project.id]);
-  const commentAuthors = useMemo(() => localDemoMode ? demoCommentAuthors(project.id) : [], [project.id]);
   const approver = useMemo(() => localDemoMode ? demoApprover(project.id) : null, [project.id]);
+  const demoAccess: DemoAccess | undefined = demoUser ? { user: demoUser, projectId: project.id } : undefined;
+  const itemsRef = useRef(punchItems);
+  itemsRef.current = punchItems;
+  const demoActions = useMemo(() => createDemoItemActions(demoSession, project.id, () => itemsRef.current, next => {
+    itemsRef.current = next;
+    setPunchItems(next);
+  }), [project.id, setPunchItems]);
+  const canExport = allowControl(demoAccess, 'export-report');
 
   function viewLinkedItem(itemId: string) {
     if (!punchItems.some(item => item.id === itemId)) return;
@@ -43,6 +64,7 @@ function ProjectWorkspace({ project, onHome, punchItems, setPunchItems }: { proj
 
 
   function addPunchItem(fields: PunchItemFields) {
+    if (localDemoMode) { demoActions.add(fields); return; }
     setPunchItems((items) => [
       ...items,
       createPunchItem(crypto.randomUUID(), fields),
@@ -50,20 +72,24 @@ function ProjectWorkspace({ project, onHome, punchItems, setPunchItems }: { proj
   }
 
   function editPunchItem(id: string, fields: PunchItemFields) {
+    if (localDemoMode) { demoActions.edit(id, fields); return; }
     setPunchItems((items) => updatePunchItemFields(items, id, fields));
   }
 
   function attachImage(id: string, file: File) {
+    if (localDemoMode) { demoActions.attach(id, file); return; }
     setPunchItems((items) =>
       addPunchItemAttachment(items, id, { id: crypto.randomUUID(), file })
     );
   }
 
   function removeImage(id: string, attachmentId: string) {
+    if (localDemoMode) { demoActions.removePhoto(id, attachmentId); return; }
     setPunchItems((items) => removePunchItemAttachment(items, id, attachmentId));
   }
 
   function updatePunchItemStatus(id: string, status: PunchItemStatus) {
+    if (localDemoMode) { demoActions.status(id, status); return; }
     setPunchItems(changePunchItemStatus(punchItems, id, status));
   }
 
@@ -81,7 +107,7 @@ function ProjectWorkspace({ project, onHome, punchItems, setPunchItems }: { proj
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <Sidebar currentPage={page} projectName={project.name} />
+      <Sidebar currentPage={page} projectName={project.name} canExportReports={canExport} />
       <div className="workspace">
         <header className="topbar">
           <span>
@@ -91,6 +117,7 @@ function ProjectWorkspace({ project, onHome, punchItems, setPunchItems }: { proj
         </header>
         <main id="main" tabIndex={-1}>
           <LocalDemoBanner />
+          {demoUser && <DemoUserBar user={demoUser} onLogout={onLogout} />}
           <div className="page-heading">
             <div>
               <h1>{selected.title}</h1>
@@ -108,20 +135,25 @@ function ProjectWorkspace({ project, onHome, punchItems, setPunchItems }: { proj
           {page === 'overview' ? (
             <ProjectOverview name={project.name} temporary={localDemoMode} />
           ) : page === 'drawings' ? (
-            <DrawingsPage projectId={project.id} itemScope={localDemoMode ? { projectId: project.id, items: punchItems } : undefined} onViewLinkedItem={viewLinkedItem} />
+            <DrawingsPage projectId={project.id} demoAccess={demoAccess} itemScope={localDemoMode ? { projectId: project.id, items: punchItems } : undefined} onViewLinkedItem={viewLinkedItem} />
           ) : page === 'reports' ? (
-            <ReportPage project={project} items={punchItems} />
+            canExport ? <ReportPage project={project} items={punchItems} beforeGenerate={localDemoMode ? () => requireDemoPermission(demoSession.requireUser(), 'export-report', project.id) : undefined} />
+              : <section role="alert"><h2>Report export is unavailable for Contractors</h2><a href="#punch-list">Return to Punch List</a></section>
           ) : (
             <PunchListPage
               selectedItemId={selectedItemId}
               onSelectItem={setSelectedItemId}
-              workflow={localDemoMode && approver ? {
+              demoAccess={demoAccess}
+              workflow={localDemoMode && approver && demoUser ? {
                 contractors,
-                onAssign: (id, contractorId) => setPunchItems(assignPunchItem(punchItems, id, contractorId, contractors)),
-                commentAuthors,
-                onComment: (id, text, authorId) => setPunchItems(addPunchComment(punchItems, id, text, authorId, commentAuthors)),
+                onAssign: demoActions.assign,
+                activeAuthor: demoActor(demoUser, project.id),
+                onComment: demoActions.comment,
                 approver,
-                onApprove: id => setPunchItems(simulateCompletionApproval(punchItems, id, approver)),
+                onApprove: demoActions.approve,
+                canAssign: allowControl(demoAccess, 'assign-item'),
+                canComment: (item: PunchItem) => allowControl(demoAccess, 'document-item', item),
+                canApprove: (item: PunchItem) => allowControl(demoAccess, 'approve-item', item),
               } : undefined}
               items={punchItems}
               onAddItem={addPunchItem}

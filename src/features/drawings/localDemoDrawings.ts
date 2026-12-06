@@ -87,7 +87,8 @@ export function createLocalDrawingStore() {
           return [...drawings.values()].filter(entry => entry.projectId === projectId)
             .map(entry => ({ ...entry.sheet })).reverse();
         },
-        async save(file: File): Promise<DemoSheet> {
+        async save(file: File, beforeCommit: () => void = () => {}): Promise<DemoSheet> {
+          beforeCommit();
           if (!file.name.toLowerCase().endsWith('.pdf')) throw new Error('Choose a PDF file.');
           if (!file.size || file.size > 10 * 1024 * 1024) throw new Error('Choose a nonempty PDF of 10 MB or smaller.');
           let pageCount: number;
@@ -98,6 +99,7 @@ export function createLocalDrawingStore() {
             if (!pageCount) throw new Error('No pages');
           } catch { throw new Error('Choose a readable, unlocked PDF with at least one page.'); }
           const sheet = { id: `local-demo-sheet-${crypto.randomUUID()}`, filename: file.name, created_at: new Date().toISOString() };
+          beforeCommit();
           drawings.set(sheet.id, { sheet, projectId, file, pageCount, stamps: new Map(), links: new Map() });
           return { ...sheet };
         },

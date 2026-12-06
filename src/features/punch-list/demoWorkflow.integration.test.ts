@@ -71,7 +71,8 @@ test('item details expose clearly labeled demo controls and guard approval befor
   const item = createPunchItem('item', { title: 'Door', description: 'Repair', roomLocation: '', category: '' });
   const projectId = 'local-demo-ui';
   const workflow = {
-    contractors: demoContractors(projectId), commentAuthors: demoCommentAuthors(projectId), approver: demoApprover(projectId)!,
+    contractors: demoContractors(projectId), activeAuthor: demoCommentAuthors(projectId)[0], approver: demoApprover(projectId)!,
+    canAssign: true, canComment: () => true, canApprove: () => true,
     onAssign: () => {}, onComment: () => {}, onApprove: () => {},
   };
   const callbacks = { onEditItem: () => {}, onAttachImage: () => {}, onRemoveImage: () => {}, onStatusChange: () => {} };
@@ -79,7 +80,8 @@ test('item details expose clearly labeled demo controls and guard approval befor
   assert.doesNotMatch(normal, /Comment as \(demo\)|Approve completion \(demo\)/);
   const open = renderToStaticMarkup(createElement(PunchItemDetails, { item, workflow, ...callbacks }));
   assert.match(open, /Contractor assignment \(demo\)/);
-  assert.match(open, /Comment as \(demo\)/);
+  assert.match(open, /Comment author:/);
+  assert.doesNotMatch(open, /Comment as \(demo\)/);
   assert.match(open, /not secure role-based authorization/);
   assert.match(open, /disabled="">Approve completion \(demo\)/);
   const readyItem = changePunchItemStatus([item], item.id, 'Ready for Review')[0];

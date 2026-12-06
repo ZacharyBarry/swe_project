@@ -5,22 +5,23 @@ import { MAX_COMMENT_LENGTH } from './punchWorkflow';
 export type PunchWorkflowActions = {
   contractors: readonly Contractor[];
   onAssign: (itemId: string, contractorId: string | null) => void;
-  commentAuthors: readonly WorkflowUser[];
-  onComment: (itemId: string, text: string, authorId: string) => void;
+  activeAuthor: WorkflowUser;
+  onComment: (itemId: string, text: string) => void;
   approver: WorkflowUser;
   onApprove: (itemId: string) => void;
+  canAssign: boolean;
+  canComment: (item: PunchItem) => boolean;
+  canApprove: (item: PunchItem) => boolean;
 };
 
 export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions: PunchWorkflowActions }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [commentText, setCommentText] = useState('');
-  const [authorId, setAuthorId] = useState('');
-  const selectedAuthor = authorId || item.assignee?.id || actions.commentAuthors[0]?.id || '';
   function comment(event: FormEvent) {
     event.preventDefault();
     try {
-      actions.onComment(item.id, commentText, selectedAuthor);
+      actions.onComment(item.id, commentText);
       setCommentText(''); setError(''); setMessage('Demo comment added.');
     } catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not add comment.'); }
   }
@@ -41,7 +42,7 @@ export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions:
       <h3 id="assignment-heading">Contractor assignment (demo)</h3>
       <p className="punch-list-note">Sample contractors for this project. This simulates the workflow without authentication or secure role checks.</p>
       <label>Assigned contractor
-        <select value={item.assignee?.id ?? ''} onChange={event => assign(event.target.value || null)}>
+        <select disabled={!actions.canAssign} value={item.assignee?.id ?? ''} onChange={event => assign(event.target.value || null)}>
           <option value="">Unassigned</option>
           {item.assignee && !actions.contractors.some(contractor => contractor.id === item.assignee?.id) && <option value={item.assignee.id}>{item.assignee.name} (unavailable)</option>}
           {actions.contractors.map(contractor => <option key={contractor.id} value={contractor.id}>{contractor.name}</option>)}
@@ -51,7 +52,7 @@ export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions:
     </section>
     <section aria-labelledby="comments-heading">
       <h3 id="comments-heading">Comments ({item.comments?.length ?? 0})</h3>
-      <p className="punch-list-note">Choose a sample author for the demo. This author selector is not a login.</p>
+      <p className="punch-list-note">Comment author: {actions.activeAuthor.name}. Identity comes from the simulated demo login.</p>
       {!item.comments?.length ? <p>No comments yet.</p> : <ol className="punch-comments">
         {item.comments.map(comment => <li key={comment.id}>
           <strong>{comment.author.name}</strong>
@@ -59,17 +60,12 @@ export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions:
           <p>{comment.text}</p>
         </li>)}
       </ol>}
-      <form onSubmit={comment}>
-        <label>Comment as (demo)
-          <select value={selectedAuthor} onChange={event => setAuthorId(event.target.value)}>
-            {actions.commentAuthors.map(author => <option key={author.id} value={author.id}>{author.name}</option>)}
-          </select>
-        </label>
+      {actions.canComment(item) ? <form onSubmit={comment}>
         <label>Progress comment
           <textarea value={commentText} onChange={event => setCommentText(event.target.value)} maxLength={MAX_COMMENT_LENGTH} required rows={3} />
         </label>
-        <button type="submit" disabled={!commentText.trim() || !selectedAuthor}>Add comment</button>
-      </form>
+        <button type="submit" disabled={!commentText.trim()}>Add comment</button>
+      </form> : <p>This item is read-only for your demo account. Contractors can document their assigned, non-completed items.</p>}
     </section>
     <section aria-labelledby="approval-heading">
       <h3 id="approval-heading">Final completion approval (simulated)</h3>
@@ -80,7 +76,7 @@ export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions:
         <p><time dateTime={item.approval.approvedAt}>{new Date(item.approval.approvedAt).toLocaleString()}</time></p>
         <p>Editing item details or changing its status clears this approval.</p>
       </div> : <p>{item.status === 'Ready for Review' ? `Ready for approval by ${actions.approver.name}.` : 'Set the item to Ready for Review before approving completion.'}</p>}
-      <button type="button" disabled={item.status !== 'Ready for Review'} onClick={approve}>Approve completion (demo)</button>
+      <button type="button" disabled={!actions.canApprove(item) || item.status !== 'Ready for Review'} onClick={approve}>Approve completion (demo)</button>
     </section>
     {message && <p role="status">{message}</p>}
     {error && <p role="alert" className="punch-list-error">{error}</p>}

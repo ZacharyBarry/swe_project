@@ -7,11 +7,12 @@ import { StampItemLink } from './StampItemLink';
 import type { StampItemLinks } from './stampItemLinks';
 import { zoomFromWheel, scrollToZoomAnchor, type ZoomAnchor } from './wheelZoom';
 
-export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange, stampClient = apiStampClient, temporary = false, itemLinks }: {
+export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange, stampClient = apiStampClient, temporary = false, itemLinks, canWriteStamps = true }: {
   pdf: PDFDocumentProxy; pageNumber: number; sheetId: string | null; zoom: number;
   onZoomChange: (zoom: number) => void; disabled: boolean; onBusyChange: (busy: boolean) => void;
   stampClient?: StampClient; temporary?: boolean;
   itemLinks?: StampItemLinks;
+  canWriteStamps?: boolean;
 }) {
   const { loadStamps, loadTypes, saveStamp, removeStamp } = stampClient;
   const canvasHost = useRef<HTMLDivElement>(null), surface = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null);
@@ -27,7 +28,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
   const [error, setError] = useState(''), [message, setMessage] = useState('');
   const [reload, setReload] = useState(0), [confirmDelete, setConfirmDelete] = useState(false);
   const selected = stamps.find(stamp => stamp.id === selectedId);
-  const editable = Boolean(sheetId && view && !loading && !error && types.length);
+  const editable = Boolean(canWriteStamps && sheetId && view && !loading && !error && types.length);
   const typeName = (id: string) => types.find(type => type.id === id)?.name ?? 'Issue';
   useEffect(() => { onBusyChange(requestBusy); return () => onBusyChange(false); }, [requestBusy, onBusyChange]);
   useEffect(() => {
@@ -131,7 +132,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
     if (point) setDraft(current => current ? { ...current, ...point } : { id: crypto.randomUUID(), stamp_type_id: typeId, ...point });
   }
   async function save() {
-    if (!sheetId || !draft || busy) return;
+    if (!canWriteStamps || !sheetId || !draft || busy) return;
     setBusy(true); setError(''); setMessage(''); setDraft({ ...draft, attempted: true });
     try {
       const saved = await saveStamp(sheetId, pageNumber, draft);
@@ -141,7 +142,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
     finally { setBusy(false); }
   }
   async function remove() {
-    if (!sheetId || !selected || busy) return;
+    if (!canWriteStamps || !sheetId || !selected || busy) return;
     setBusy(true); setError(''); setMessage('');
     try {
       await removeStamp(sheetId, selected); setStamps(rows => rows.filter(s => s.id !== selected.id));
@@ -223,10 +224,10 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
       </div>}
       {selected && !draft && <div className="stamp-actions">
         <p>Selected: {typeName(selected.stamp_type_id)} on page {selected.page_number}</p>
-        {itemLinks && <StampItemLink key={selected.id} stampId={selected.id} links={itemLinks} disabled={busy} />}
+        {itemLinks && <StampItemLink key={selected.id} stampId={selected.id} links={itemLinks} disabled={busy} readOnly={!canWriteStamps} />}
         <button type="button" disabled={!editable || busy} onClick={() => { setDraft({ ...selected, original: selected }); setPlacing(true); setConfirmDelete(false); }}>Move / edit stamp</button>
-        <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete stamp</button>
-        {confirmDelete && <div role="group" aria-label="Confirm stamp deletion"><p>Delete this stamp?</p><button type="button" disabled={busy} onClick={() => void remove()}>Confirm delete</button><button type="button" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep stamp</button></div>}
+        <button type="button" disabled={!canWriteStamps || busy} onClick={() => setConfirmDelete(true)}>Delete stamp</button>
+        {confirmDelete && <div role="group" aria-label="Confirm stamp deletion"><p>Delete this stamp?</p><button type="button" disabled={!canWriteStamps || busy} onClick={() => void remove()}>Confirm delete</button><button type="button" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep stamp</button></div>}
       </div>}
     </div>
   </section>;

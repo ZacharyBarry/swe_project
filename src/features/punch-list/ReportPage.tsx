@@ -5,7 +5,7 @@ import './report.css';
 
 type Preview = Omit<GeneratedProjectReport, 'bytes'> & { url: string };
 
-export function ReportPage({ project, items }: ProjectReportData) {
+export function ReportPage({ project, items, beforeGenerate }: ProjectReportData & { beforeGenerate?: () => void }) {
   const [report, setReport] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -22,9 +22,11 @@ export function ReportPage({ project, items }: ProjectReportData) {
     const current = ++request.current;
     setBusy(true); setError(''); setReport(null);
     try {
+      beforeGenerate?.();
       const { generateProjectReport } = await import('./generateProjectReport');
       const { bytes, ...details } = await generateProjectReport({ project, items });
       if (request.current !== current) return;
+      beforeGenerate?.();
       const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: 'application/pdf' }));
       setReport({ ...details, url });
     } catch (problem) {
@@ -59,7 +61,10 @@ export function ReportPage({ project, items }: ProjectReportData) {
         </div>}
         <p>Generated: {report.generatedAt.toLocaleString()}</p>
         <iframe title={`PDF report preview for ${project.name}`} src={report.url} />
-        <a className="report-download" href={report.url} download={report.filename}>Download Generated PDF</a>
+        <a className="report-download" href={report.url} download={report.filename} onClick={event => {
+          try { beforeGenerate?.(); }
+          catch (problem) { event.preventDefault(); setError(problem instanceof Error ? problem.message : 'Demo report access denied.'); }
+        }}>Download Generated PDF</a>
         <p className="report-note">If the preview is unavailable in your browser, download the PDF to open it.</p>
       </> : <p>Generate a report to preview and download it here.</p>}
     </section>

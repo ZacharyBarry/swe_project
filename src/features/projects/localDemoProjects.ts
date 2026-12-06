@@ -1,16 +1,6 @@
 export type LocalProject = { id: string; name: string };
 
-export function isLocalDemoEnabled(dev: boolean, flag: unknown, hostname: string): boolean {
-  return dev && flag === 'true' && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname);
-}
-
-// Explicit opt-in, never an automatic response to an API/storage error. Vite
-// replaces DEV with false in production builds, regardless of the demo flag.
-export const localDemoMode = isLocalDemoEnabled(
-  import.meta.env?.DEV === true,
-  import.meta.env?.VITE_LOCAL_DEMO,
-  typeof window === 'undefined' ? '' : window.location.hostname,
-);
+export { localDemoMode, isLocalDemoEnabled } from '../demo/demoMode';
 
 export function createLocalProjectStore() {
   const projects = new Map<string, LocalProject>();
