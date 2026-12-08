@@ -101,3 +101,61 @@ test('hosted API requires a confirmed email account and enforces project and rep
     assert.deepEqual(granted,{email:'teammate@example.com',role:'architect',verifiedUserId:userId});
   } finally { server.close(); }
 });
+
+test('registered-account listing and deactivation are restricted to workspace administrators', async () => {
+  const admin='00000000-0000-4000-8000-000000000021';
+  const target='00000000-0000-4000-8000-000000000022';
+  let targetOwnsProject=true;
+  let changed=false;
+  const client={
+    auth:{
+      getUser:async (token:string)=>({data:{user:{
+        id:token==='admin' ? admin : target,email:'test@example.com',email_confirmed_at:'2026-12-08',
+        identities:[{provider:'email'}],app_metadata:{punch_list_account_disabled:token==='disabled'},
+      }},error:null}),
+      admin:{
+        listUsers:async ()=>({data:{users:[{id:target,email:'teammate@example.com',email_confirmed_at:'2026-12-08',secret:'hidden'}]},error:null}),
+        updateUserById:async (id:string,update:object)=>{
+          assert.equal(id,target);
+          assert.deepEqual(update,{app_metadata:{punch_list_account_disabled:true},ban_duration:'876000h'});
+          changed=true;
+          return {error:null};
+        },
+      },
+    },
+    from(table:string) {
+      let targetId='';
+      const query={
+        select:()=>query,
+        eq:(key:string,value:string)=>{if(key==='user_id')targetId=value;return query;},
+        maybeSingle:async()=>({data:targetId===admin ? {user_id:admin} : null,error:null}),
+        limit:async()=>({data:targetOwnsProject ? [{project_id:'project'}] : [],error:null}),
+      };
+      assert.ok(['workspace_admins','project_members'].includes(table));
+      return query;
+    },
+  };
+  const server=createHostedApp(()=>client as unknown as DB).listen(0,'127.0.0.1');
+  try {
+    await new Promise<void>((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
+    const address=server.address();
+    assert.ok(address && typeof address!=='string');
+    const url='http://127.0.0.1:'+address.port+'/api/workspace/accounts';
+    const request=(token:string)=>fetch(url,{headers:{Authorization:'Bearer '+token}});
+    const deactivate=(token:string,id:string)=>fetch(url+'/'+id,{
+      method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({disabled:true}),
+    });
+    assert.equal((await request('member')).status,403);
+    assert.equal((await request('disabled')).status,403);
+    const directory=await request('admin');
+    assert.deepEqual(await directory.json(),[{id:target,email:'teammate@example.com',confirmed:true,disabled:false}]);
+    assert.equal((await deactivate('member',target)).status,403);
+    assert.equal((await deactivate('admin',admin)).status,403);
+    assert.equal((await deactivate('admin',target)).status,409);
+    assert.equal(changed,false);
+    targetOwnsProject=false;
+    assert.equal((await deactivate('admin',target)).status,204);
+    assert.equal(changed,true);
+  } finally {server.close();}
+});

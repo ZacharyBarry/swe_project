@@ -5,6 +5,7 @@ import { localDemoMode } from './features/projects/localDemoProjects';
 import { ProjectOverview, type ListTarget } from './features/projects/ProjectOverview';
 import { sampleProject, seedExample } from './features/projects/sampleProject';
 import { HostedUsers } from './features/projects/HostedUsers';
+import { LoadingStatus } from './components/LoadingStatus';
 import { api, downloadFile, uploadFile, type HostedMember, type HostedState, type ProjectAccess } from './hostedApi';
 import type { Stamp } from './features/drawings/stampApi';
 import { ProjectUsers } from './features/projects/ProjectUsers';
@@ -85,7 +86,7 @@ export function App() {
   if (localDemoMode && !user) return <DemoLogin signedOut={signedOut} />;
   const demoUser = localDemoMode ? accounts.find(account => account.id === user?.id) : undefined;
   if (!project) return <WorkspaceShell page="projects" projects={available} onSwitchProject={openProject} user={demoUser} onLogout={logout}>
-    {loadingProjects ? <p role="status">Loading projects…</p> : <>
+    {loadingProjects ? <LoadingStatus label="Loading projects…" /> : <>
       {demoUser && <p className="session-note">Demo projects last until refresh. Profile changes are saved in this browser.</p>}
       <ProjectsPage projects={available} setProjects={setAvailable} canManage={!demoUser || demoUser.role === 'owner'} onOpen={openProject} />
     </>}
@@ -106,6 +107,7 @@ export function App() {
 type HostedWorkspace = {
   user:DemoUser; members:HostedMember[]; changeAvatar:(image?:string)=>Promise<void>;
   createAccount:(data:object)=>Promise<ProjectAccess>;
+  manageAccounts?:boolean;
   resetPassword?:(userId:string)=>Promise<{email:string;token:string}>;
   command:<T>(operation:string,data:object)=>Promise<T>; refresh:()=>Promise<void>;
   loadPhoto:(id:string,filename:string)=>Promise<File>; error:string;
@@ -220,14 +222,14 @@ export function ProjectWorkspace({ project, accounts, projects, onSwitchProject,
 
   return <WorkspaceShell page={page} project={project} projects={projects} onSwitchProject={next => { if (allowLeave()) onSwitchProject(next); }} user={user} onChangeAvatar={hosted?.changeAvatar} onLogout={() => { if (allowLeave()) onLogout(); }} canExport={canExport}>
     {hosted?.error && <p className="error" role="alert">{hosted.error} <button onClick={() => void hosted.refresh().catch(() => {})}>Retry</button></p>}
-    <Suspense fallback={<p role="status">Loading workspace…</p>}>
+    <Suspense fallback={<LoadingStatus label="Loading workspace…" />}>
       {page === 'overview' && <ProjectOverview project={project} items={items} role={user?.role}
         contractorId={user?.role === 'contractor' ? (hosted ? user.id : demoActor(user, project.id).id) : undefined}
         canUpload={allowControl(access, 'upload-drawing')} onList={openList} onDrawing={(sheet, placeIssue) => {
           setDrawingTarget(sheet ? {sheetId: sheet.id, page: 1, placeIssue} : undefined);
           window.location.hash = 'drawings';
         }} />}
-      {page === 'users' && (hosted && user?.role==='owner' ? <HostedUsers projectName={project.name} members={hosted.members} items={items} command={hosted.command} createAccount={hosted.createAccount} resetPassword={hosted.resetPassword} activeUser={user.id} /> : demoUser?.role === 'owner' ? <ProjectUsers projectId={project.id} items={items} accounts={accounts} onAssign={actions.assign}
+      {page === 'users' && (hosted && user?.role==='owner' ? <HostedUsers projectName={project.name} members={hosted.members} items={items} command={hosted.command} createAccount={hosted.createAccount} resetPassword={hosted.resetPassword} activeUser={user.id} manageAccounts={hosted.manageAccounts} /> : demoUser?.role === 'owner' ? <ProjectUsers projectId={project.id} items={items} accounts={accounts} onAssign={actions.assign}
         onAssigned={assignee => openList({assignee})} /> : <section className="panel"><h1>Users</h1><p>Access requires a demo owner account.</p><a href="#overview">Back to dashboard</a></section>)}
       {page === 'drawings' && <DrawingsPage projectId={project.id} demoAccess={access} items={items} placement={placement}
         target={drawingTarget} onDraftChange={setDraftWarning} onViewLinkedItem={id => {

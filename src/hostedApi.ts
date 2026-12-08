@@ -21,8 +21,8 @@ export class ApiError extends Error {
   constructor(message:string,public status:number) { super(message); }
 }
 
-export async function api<T = void>(path: string, method = 'GET', data?: object): Promise<T> {
-  const response=await apiFetch(path,{method,headers:data ? {'Content-Type':'application/json'} : undefined,
+export async function api<T = void>(path: string, method = 'GET', data?: object, signal?:AbortSignal): Promise<T> {
+  const response=await apiFetch(path,{method,signal,headers:data ? {'Content-Type':'application/json'} : undefined,
     body:data ? JSON.stringify(data) : undefined});
   if (!response.ok) {
     const result=await response.json().catch(() => null);
@@ -55,6 +55,8 @@ export async function downloadFile(path: string, filename: string) {
 }
 
 export type ProjectAccess = {email:string;role:DemoUser['role'];pending?:boolean;existing?:boolean;self?:boolean;needsGrant?:boolean;token?:string;type?:'invite'|'recovery'};
+
+export type RegisteredAccount = {id:string;email:string;confirmed:boolean;disabled:boolean};
 
 export type HostedProfile = {id:string;email:string;name:string;avatar?:string;canCreate:boolean;tourVersion?:number};
 export type HostedMember = Omit<DemoUser,'id'> & {id:string|null};

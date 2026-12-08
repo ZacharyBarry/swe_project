@@ -4,6 +4,7 @@ import type { Project } from '../features/projects/ProjectsPage';
 import { accountName, Avatar } from './Avatar';
 import { ProfilePhoto } from '../features/demo/ProfilePhoto';
 import { pages, type Page } from '../navigation';
+import { WorkspaceTutorial } from './WorkspaceTutorial';
 
 import { api, auth } from '../hostedApi';
 
@@ -24,34 +25,15 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
   const [passwordMessage,setPasswordMessage]=useState('');
   const [passwordError,setPasswordError]=useState('');
   const [passwordBusy,setPasswordBusy]=useState(false);
-  const walkthrough=useRef<HTMLDialogElement>(null);
-  const [step,setStep]=useState(-1);
-  const tourKey=user ? 'umbc-punch-list:walkthrough-v1:'+user.id : '';
-  const steps=user?.role==='owner' ? [
-    'Use Dashboard to see issues that need final approval.',
-    'Open Users to create or grant access to a worker.',
-    'Upload a PDF in Drawings and select Place issue to mark the sheet.',
-    'Open a submitted ticket and use Approve completion after review.',
-  ] : user?.role==='architect' ? [
-    'Open Drawings and choose a saved sheet.',
-    'Select Place issue to mark a location and write the ticket.',
-    'Open a ticket in Punch List to assign a contractor.',
-    'Use Dashboard to find issues for review, or Reports to export the project.',
-  ] : [
-    'Open Dashboard to find your work in Assigned to me.',
-    'Open an issue and select Show on drawing when a pin is linked.',
-    'Add a comment or photo to document your work.',
-    'Update progress and submit the issue for owner review.',
-  ];
+  const [tutorial,setTutorial]=useState<'offer'|'started'>();
+  const tourKey=user ? 'umbc-punch-list:walkthrough-v2:'+user.id : '';
   useEffect(()=>{
-    if (tourKey && project && !user?.tourVersion && !localStorage.getItem(tourKey)) {
-      setStep(-1);walkthrough.current?.showModal();
-    }
-  },[tourKey,project?.id]);
-  function closeWalkthrough() {
+    if (tourKey && project && (user?.tourVersion ?? 0)<2 && !localStorage.getItem(tourKey)) setTutorial('offer');
+  },[tourKey,project?.id,user?.tourVersion]);
+  function closeTutorial() {
     if (tourKey) localStorage.setItem(tourKey,'seen');
     if (onChangeAvatar && auth) void api('/api/me/walkthrough','POST').catch(()=>{});
-    walkthrough.current?.close();
+    setTutorial(undefined);
     profile.current?.querySelector('summary')?.focus();
   }
   async function changePassword(event:FormEvent<HTMLFormElement>) {
@@ -91,7 +73,7 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
   function navigation() {
     const links = pages.filter(entry => entry.id !== 'projects' && (entry.id !== 'reports' || canExport) && (entry.id !== 'users' || user?.role === 'owner'));
     function link(id: Page) {
-      return <a key={id} href={'#' + id} aria-current={page === id ? 'page' : undefined} onClick={() => drawer.current?.close()}>
+      return <a key={id} data-tutorial={'nav-'+id} href={'#' + id} aria-current={page === id ? 'page' : undefined} onClick={() => drawer.current?.close()}>
         <span aria-hidden="true">{icons[id]}</span>{labels[id]}</a>;
     }
     return <>
@@ -122,7 +104,7 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
     </dialog>
     <div className="workspace-body">
       <header className="workspace-header">
-        <button type="button" className="open-drawer" aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}><span aria-hidden="true">☰</span> Menu</button>
+        <button type="button" className="open-drawer" data-tutorial="mobile-menu" aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}><span aria-hidden="true">☰</span> Menu</button>
         <div className="workspace-location">
           {project && <span title={project.name}>{project.name}</span>}
           <strong>{current}</strong>
@@ -134,7 +116,7 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
             event.currentTarget.querySelector('summary')?.focus();
           }
         }}>
-          <summary aria-label={'Account for ' + accountName(user)}><Avatar user={user} /><strong>{accountName(user)}</strong><span aria-hidden="true">⌄</span></summary>
+          <summary data-tutorial="profile" aria-label={'Account for ' + accountName(user)}><Avatar user={user} /><strong>{accountName(user)}</strong><span aria-hidden="true">⌄</span></summary>
           <div className="menu-panel profile-panel">
             <strong>{accountName(user)}</strong><small>{user.email}</small><small>{demoRoleLabels[user.role]}</small>
             <button type="button" onClick={() => {
@@ -142,8 +124,8 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
               setEditingPhoto(true);
             }}>Change profile photo</button>
             <button type="button" onClick={()=>{
-              profile.current?.removeAttribute('open');setStep(0);walkthrough.current?.showModal();
-            }}>Start walkthrough</button>
+              profile.current?.removeAttribute('open');setTutorial('started');
+            }}>Start tutorial</button>
             {onChangeAvatar && auth && <button type="button" onClick={() => {
               profile.current?.removeAttribute('open');
               setPasswordMessage(''); setPasswordError(''); passwordDialog.current?.showModal();
@@ -156,17 +138,8 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
         setEditingPhoto(false);
         profile.current?.querySelector('summary')?.focus();
       }} />}
-      <dialog ref={walkthrough} aria-labelledby="walkthrough-title" onCancel={event=>{event.preventDefault();closeWalkthrough();}}>
-        <h2 id="walkthrough-title">Project walkthrough</h2>
-        <p aria-live="polite">{step<0 ? 'Take a short tour of the tools for your project role.' : steps[step]}</p>
-        <div className="actions">
-          {step>0 && <button type="button" onClick={()=>setStep(step-1)}>Back</button>}
-          <button type="button" className="primary" onClick={()=>step===steps.length-1 ? closeWalkthrough() : setStep(step+1)}>
-            {step<0 ? 'Start walkthrough' : step===steps.length-1 ? 'Done' : 'Next'}
-          </button>
-          <button type="button" onClick={closeWalkthrough}>{step<0 ? 'Skip' : 'Exit'}</button>
-        </div>
-      </dialog>
+      {tutorial && user && <WorkspaceTutorial page={page} role={user.role} offer={tutorial==='offer'} hasProject={Boolean(project)}
+        onStart={()=>setTutorial('started')} onClose={closeTutorial} />}
       <dialog ref={passwordDialog} aria-labelledby="change-password-title" onClose={()=>{
         passwordDialog.current?.querySelector('form')?.reset();
         profile.current?.querySelector('summary')?.focus();

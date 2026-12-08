@@ -82,3 +82,19 @@ button.status-bar { width: 100%; display: grid; grid-template-columns: 1fr auto;
 @media (max-width:640px) { .project-access-form { grid-template-columns:1fr; } }
 .dashboard-grid.dashboard-assigned { grid-template-columns:1fr; }
 a.brand-lockup { text-decoration:none; color:inherit; }
+.member-controls { display:flex; align-items:flex-end; flex-wrap:wrap; gap:.75rem; }
+.member-identity { align-self:center; min-width:12rem; flex:1 1 14rem; display:grid; gap:.2rem; overflow-wrap:anywhere; }
+.member-role-form { display:flex; align-items:flex-end; flex-wrap:wrap; gap:.5rem; margin:0; }
+.member-role-form label { margin:0; }
+.member-role-form select, .member-controls button { min-height:44px; }
+.registered-account { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.75rem; padding:.75rem 0; }
+.registered-account > div:first-child { display:grid; gap:.2rem; overflow-wrap:anywhere; }
+.loading-status { display:flex; align-items:center; gap:.7rem; min-height:44px; padding:.65rem .85rem; color:#252019; background:#fff4d0; border:1px solid #d8b55c; border-radius:.55rem; font-weight:600; }
+.loading-status span { flex:none; width:1rem; height:1rem; border:2px solid #b18822; border-right-color:transparent; border-radius:50%; animation:workspace-spin .75s linear infinite; }
+@keyframes workspace-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { .loading-status span { animation:none; } }
+.tutorial-highlight { outline:3px solid #e4a400 !important; outline-offset:4px; scroll-margin:7rem 1rem; }
+.tutorial-card { margin:0; position:fixed; z-index:9; top:5rem; right:12px; width:min(23rem,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; border:2px solid #e4a400; box-shadow:0 8px 28px #0003; }
+.tutorial-card[style*="left"] { right:auto; }
+.tutorial-card h2,.tutorial-card p { margin:0; }
+@media(max-width:640px) { .member-identity { flex-basis:100%; } }

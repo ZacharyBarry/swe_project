@@ -271,7 +271,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
       {toolbar}
       <div role="group" aria-label="Drawing tools" className="tool-group">
         <button type="button" aria-pressed={!placing} disabled={busy || Boolean(draft?.attempted)} onClick={() => cancelDraft(true)}>Pan</button>
-        {placement.canCreate && canWriteStamps && <button ref={placeButton} className="primary" type="button" aria-pressed={placing && mode === 'issue'}
+        {placement.canCreate && canWriteStamps && <button ref={placeButton} data-tutorial="place-issue" className="primary" type="button" aria-pressed={placing && mode === 'issue'}
           disabled={!editable || busy || Boolean(draft?.attempted)} onClick={() => begin('issue')}>Place issue</button>}
         {sheetId && <details className="menu"><summary>More</summary><div className="menu-panel" onClick={event => {
           if ((event.target as Element).closest('button:enabled')) event.currentTarget.closest('details')?.removeAttribute('open');

@@ -45,7 +45,7 @@ export function ReportPage({ project, items, beforeGenerate, loadItems }: Projec
         <p><strong>{project.name}</strong> · {items.length} {items.length === 1 ? 'item' : 'items'}</p>
         {!items.length && <p>No items yet. You can generate an empty project report.</p>}
       </div>
-      <button type="button" className="report-primary" disabled={busy} onClick={() => void generate()}>
+      <button type="button" className="report-primary" data-tutorial="make-report" disabled={busy} onClick={() => void generate()}>
         {busy ? 'Generating PDF…' : 'Generate PDF'}
       </button>
       {busy && <p role="status">Generating your project report...</p>}
