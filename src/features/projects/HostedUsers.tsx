@@ -4,10 +4,11 @@ import { LoadingStatus } from '../../components/LoadingStatus';
 import { demoRoleLabels } from '../demo/demoAuth';
 import type { PunchItem } from '../punch-list/punchItems';
 
-export function HostedUsers({projectName,members,items,command,createAccount,resetPassword,activeUser,manageAccounts}:{
+export function HostedUsers({projectName,members,items,command,createAccount,resetPassword,activeUser,manageAccounts,restoreAccess}:{
   projectName:string;
   activeUser:string;
   manageAccounts?:boolean;
+  restoreAccess?:(userId:string,role:string)=>Promise<ProjectAccess>;
   resetPassword?:(userId:string)=>Promise<{email:string;token:string}>;
   members:HostedMember[]; items:PunchItem[]; command:(action:string,data:object)=>Promise<unknown>;
   createAccount:(data:object)=>Promise<ProjectAccess>;
@@ -16,6 +17,7 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
   const [accountError,setAccountError]=useState('');
   const [result,setResult]=useState<ProjectAccess>();
   const [existing,setExisting]=useState(false);
+  const [inviteEmail,setInviteEmail]=useState('');
   const [copied,setCopied]=useState('');
   async function copyAccess(template:boolean) {
     if (!result?.token) return;
@@ -36,6 +38,13 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
   const [query,setQuery]=useState('');
   const [grantEmail,setGrantEmail]=useState('');
   const grantRole=useRef<HTMLSelectElement>(null);
+  const known=accounts.find(account=>account.email.toLowerCase()===inviteEmail.trim().toLowerCase());
+  const restoring=known?.disabled && Boolean(restoreAccess);
+  const addingExisting=existing || known?.confirmed;
+  function openInvite(email='') {
+    setInviteEmail(email);setAccountError('');setResult(undefined);setExisting(false);setCopied('');
+    accountDialog.current?.showModal();
+  }
   const matching=accounts.filter(account=>account.email.toLowerCase().includes(query.trim().toLowerCase()));
   async function loadAccounts(signal?:AbortSignal) {
     setLoadingAccounts(true);setDirectoryError('');
@@ -75,6 +84,9 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
     event.preventDefault();
     const form=event.currentTarget;
     const data=Object.fromEntries(new FormData(form));
+    const disabledAccount=accounts.find(account=>account.disabled && account.email.toLowerCase()===String(data.email).trim().toLowerCase());
+    if (disabledAccount && restoreAccess) {openInvite(disabledAccount.email);return;}
+    if (data.role==='owner' && !window.confirm('Give this teammate Admin/Owner access to '+projectName+'? This role can manage other members and approve work.')) return;
     setBusy(true); setError(''); setMessage('');
     try {
       const access=await command('grant',data) as ProjectAccess;
@@ -90,10 +102,12 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
     event.preventDefault();
     if (busy) return;
     const form=event.currentTarget;
+    const data=Object.fromEntries(new FormData(form));
+    if (data.role==='owner' && !window.confirm('Give this teammate Admin/Owner access to '+projectName+'? This role can manage other members and approve work.')) return;
     setBusy(true); setAccountError(''); setMessage('');
     try {
-      const data=Object.fromEntries(new FormData(form));
-      const access=existing ? await command('grant',data) as ProjectAccess : await createAccount(data);
+      const access=restoring && known && restoreAccess ? await restoreAccess(known.id,String(data.role)) :
+        addingExisting ? await command('grant',data) as ProjectAccess : await createAccount(data);
       form.reset();
       setResult(access);
       if (manageAccounts) void loadAccounts();
@@ -107,16 +121,17 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
   return <section className="stack">
     <div className="section-head">
       <h1>Users</h1>
-      <button type="button" data-tutorial="invite" className="primary" onClick={()=>{setAccountError(''); setResult(undefined); setExisting(false); setCopied(''); accountDialog.current?.showModal();}}>Invite teammate</button>
+      <button type="button" data-tutorial="invite" className="primary" onClick={()=>openInvite()}>Invite teammate</button>
     </div>
     <dialog ref={accountDialog} aria-labelledby="create-account-heading"
       onCancel={event=>{ if (busy) event.preventDefault(); }}
       onClose={()=>accountDialog.current?.querySelector('form')?.reset()}>
       {result ? <section className="stack">
-        <h2 id="create-account-heading">{result.type==='recovery' ? 'Password reset required' : result.token ? 'Invitation ready' : 'Project access'}</h2>
+        <h2 id="create-account-heading">{result.type==='recovery' ? 'Password reset required' : result.token ? 'Invitation ready' : result.restored ? 'Access restored' : 'Project access'}</h2>
         <p>{result.email} · {projectName} · {demoRoleLabels[result.role]}</p>
         <p role="status">{result.type==='recovery' ? 'This person will need a new password at their next sign-in. Share the reset link if they forgot their current password.' :
           result.token ? 'Send this one-time link privately to the email above. They can choose their own password.' :
+          result.restored ? 'They can sign in with their existing account and open this project.' :
           result.pending ? 'Access reserved. Awaiting sign-in.' : 'Project access confirmed.'}</p>
         {accountError && <p role="alert" className="error">{accountError}</p>}
         {result.token && <label>{result.type==='recovery' ? 'Reset link' : 'Invitation link'}<input readOnly
@@ -138,15 +153,18 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
           <button type="button" disabled={busy} className="primary" onClick={() => accountDialog.current?.close()}>{result.needsGrant ? 'Close' : 'Done'}</button>
         </div>
       </section> : <form className="stack" onSubmit={provision}>
-        <h2 id="create-account-heading">Invite teammate</h2>
-        <label>Email<input name="email" type="email" autoComplete="off" required maxLength={254} disabled={busy} autoFocus /></label>
+        <h2 id="create-account-heading">{restoring ? 'Restore teammate access' : addingExisting ? 'Add existing teammate' : 'Invite teammate'}</h2>
+        <label>Email<input name="email" type="email" autoComplete="off" required maxLength={254} disabled={busy} autoFocus value={inviteEmail}
+          onChange={event=>{setInviteEmail(event.target.value);setExisting(false);setAccountError('');}} /></label>
+        {restoring && <p>Choose the role for this project. Reactivation also restores sign-in to any other projects where this account still has access.</p>}
+        {!restoring && addingExisting && <p>They’ll sign in with their existing password.</p>}
         <label>Project role<select name="role" defaultValue="contractor" disabled={busy}>
           <option value="contractor">Contractor</option><option value="architect">Architect</option><option value="owner">Owner</option>
         </select></label>
         {accountError && <p role="alert" className="error">{accountError}</p>}
         {busy && <LoadingStatus label="Preparing teammate access…" />}
         <div className="actions">
-          <button className="primary" disabled={busy}>{busy ? 'Saving…' : existing ? 'Grant project access' : 'Generate invite link'}</button>
+          <button className="primary" disabled={busy}>{busy ? 'Saving…' : restoring ? 'Reactivate and grant access' : addingExisting ? 'Grant project access' : 'Generate invite link'}</button>
           <button type="button" disabled={busy} onClick={()=>accountDialog.current?.close()}>Cancel</button>
         </div>
       </form>}
@@ -172,8 +190,12 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
             member ? demoRoleLabels[member.role]+' in this project' : 'Registered'}</small></div>
           <div className="actions">
             {!member && !account.disabled && <button type="button" disabled={busy} onClick={()=>{setGrantEmail(account.email);grantRole.current?.focus();}}>Add to project</button>}
-            {account.id!==activeUser && <button type="button" disabled={busy} onClick={()=>void setAccountDisabled(account)}>
-              {account.disabled ? 'Reactivate account' : 'Deactivate account'}
+            {account.id!==activeUser && <button type="button" disabled={busy} onClick={()=>{
+              if (account.disabled && !member && account.confirmed && restoreAccess) openInvite(account.email);
+              else void setAccountDisabled(account);
+            }}>
+              {account.disabled && !member && account.confirmed && restoreAccess ? 'Restore project access' :
+                account.disabled ? 'Reactivate account' : 'Deactivate account'}
             </button>}
           </div>
         </li>;

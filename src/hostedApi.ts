@@ -54,7 +54,7 @@ export async function downloadFile(path: string, filename: string) {
   return new File([blob],filename,{type:blob.type});
 }
 
-export type ProjectAccess = {email:string;role:DemoUser['role'];pending?:boolean;existing?:boolean;self?:boolean;needsGrant?:boolean;token?:string;type?:'invite'|'recovery'};
+export type ProjectAccess = {email:string;role:DemoUser['role'];pending?:boolean;existing?:boolean;self?:boolean;needsGrant?:boolean;restored?:boolean;token?:string;type?:'invite'|'recovery'};
 
 export type RegisteredAccount = {id:string;email:string;confirmed:boolean;disabled:boolean};
 

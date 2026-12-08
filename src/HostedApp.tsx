@@ -222,6 +222,11 @@ function HostedProject({project,projects,user,pending,logout,open,home,changeAva
         return result;
       },
       manageAccounts:user.canCreate,
+      restoreAccess:user.canCreate ? async (userId,role)=>{
+        const result=await api<ProjectAccess>(path+'/members/'+userId+'/restore','POST',{role});
+        try {await reload();} catch {setError('Access restored. Reload the project to refresh the Users list.');}
+        return result;
+      } : undefined,
       resetPassword:user.canCreate ? userId=>api(path+'/members/'+userId+'/password-reset','POST',{}) : undefined,
       loadPhoto,
       refresh:reload, error,
