@@ -3,8 +3,10 @@ import type { HostedMember, ProjectAccess } from '../../hostedApi';
 import { demoRoleLabels } from '../demo/demoAuth';
 import type { PunchItem } from '../punch-list/punchItems';
 
-export function HostedUsers({projectName,members,items,command,createAccount}:{
+export function HostedUsers({projectName,members,items,command,createAccount,resetPassword,activeUser}:{
   projectName:string;
+  activeUser:string;
+  resetPassword?:(userId:string)=>Promise<{email:string;token:string}>;
   members:HostedMember[]; items:PunchItem[]; command:(action:string,data:object)=>Promise<unknown>;
   createAccount:(data:object)=>Promise<ProjectAccess>;
 }) {
@@ -12,6 +14,17 @@ export function HostedUsers({projectName,members,items,command,createAccount}:{
   const [accountError,setAccountError]=useState('');
   const [result,setResult]=useState<ProjectAccess>();
   const [existing,setExisting]=useState(false);
+  const [copied,setCopied]=useState('');
+  async function copyAccess(template:boolean) {
+    if (!result?.token) return;
+    const type=result.type ?? 'invite';
+    const url=window.location.origin+'/#account-setup?'+new URLSearchParams({type,token:result.token});
+    const text=type==='invite'
+      ? 'Subject: You’re invited to UMBC Punch List\n\nYou’ve been invited to '+projectName+'. Open this link to choose your password:\n'+url
+      : 'Subject: Reset your UMBC Punch List password\n\nOpen this link to choose a new password:\n'+url;
+    try {await navigator.clipboard.writeText(template ? text : url);setCopied(template ? 'Email template copied.' : 'Link copied.');}
+    catch {setAccountError('Could not copy the link. Select and copy it from the text box.');}
+  }
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
@@ -59,37 +72,45 @@ export function HostedUsers({projectName,members,items,command,createAccount}:{
   return <section className="stack">
     <div className="section-head">
       <h1>Users</h1>
-      <button type="button" className="primary" onClick={()=>{setAccountError(''); setResult(undefined); setExisting(false); accountDialog.current?.showModal();}}>Create account</button>
+      <button type="button" className="primary" onClick={()=>{setAccountError(''); setResult(undefined); setExisting(false); setCopied(''); accountDialog.current?.showModal();}}>Invite teammate</button>
     </div>
     <dialog ref={accountDialog} aria-labelledby="create-account-heading"
       onCancel={event=>{ if (busy) event.preventDefault(); }}
       onClose={()=>accountDialog.current?.querySelector('form')?.reset()}>
       {result ? <section className="stack">
-        <h2 id="create-account-heading">{result.needsGrant ? 'Account created' : 'Project access'}</h2>
+        <h2 id="create-account-heading">{result.type==='recovery' ? 'Password reset required' : result.token ? 'Invitation ready' : 'Project access'}</h2>
         <p>{result.email} · {projectName} · {demoRoleLabels[result.role]}</p>
-        <p role="status">{result.needsGrant ? 'Project access still needs to be granted.' : result.pending ? 'Access reserved. Awaiting sign-in.' : 'Project access confirmed.'}</p>
+        <p role="status">{result.type==='recovery' ? 'This person will need a new password at their next sign-in. Share the reset link if they forgot their current password.' :
+          result.token ? 'Send this one-time link privately to the email above. They can choose their own password.' :
+          result.pending ? 'Access reserved. Awaiting sign-in.' : 'Project access confirmed.'}</p>
         {accountError && <p role="alert" className="error">{accountError}</p>}
+        {result.token && <label>{result.type==='recovery' ? 'Reset link' : 'Invitation link'}<input readOnly
+          value={window.location.origin+'/#account-setup?'+new URLSearchParams({type:result.type ?? 'invite',token:result.token})} /></label>}
+        {copied && <p role="status">{copied}</p>}
         <div className="actions">
+          {result.token && <>
+            <button type="button" onClick={()=>void copyAccess(false)}>Copy link</button>
+            <button type="button" onClick={()=>void copyAccess(true)}>Copy email template</button>
+          </>}
           {result.needsGrant ? <button type="button" disabled={busy} onClick={async () => {
             setBusy(true); setAccountError('');
             try { setResult(await command('grant',{email:result.email,role:result.role}) as ProjectAccess); }
             catch(problem) { setAccountError(problem instanceof Error ? problem.message : 'Could not grant access.'); }
             finally { setBusy(false); }
-          }}>Retry grant</button> : <button type="button" onClick={() => {
+          }}>Retry grant</button> : !result.token && <button type="button" onClick={() => {
             void navigator.clipboard.writeText(window.location.origin).then(() => setMessage('Sign-in link copied.'), () => setAccountError('Could not copy the link.'));
           }}>Copy sign-in link</button>}
           <button type="button" disabled={busy} className="primary" onClick={() => accountDialog.current?.close()}>{result.needsGrant ? 'Close' : 'Done'}</button>
         </div>
       </section> : <form className="stack" onSubmit={provision}>
-        <h2 id="create-account-heading">Create account</h2>
+        <h2 id="create-account-heading">Invite teammate</h2>
         <label>Email<input name="email" type="email" autoComplete="off" required maxLength={254} disabled={busy} autoFocus /></label>
-        {!existing && <label>Initial password<input name="password" type="password" autoComplete="new-password" required minLength={12} disabled={busy} /></label>}
         <label>Project role<select name="role" defaultValue="contractor" disabled={busy}>
           <option value="contractor">Contractor</option><option value="architect">Architect</option><option value="owner">Owner</option>
         </select></label>
         {accountError && <p role="alert" className="error">{accountError}</p>}
         <div className="actions">
-          <button className="primary" disabled={busy}>{busy ? 'Saving…' : existing ? 'Grant project access' : 'Create account'}</button>
+          <button className="primary" disabled={busy}>{busy ? 'Saving…' : existing ? 'Grant project access' : 'Generate invite link'}</button>
           <button type="button" disabled={busy} onClick={()=>accountDialog.current?.close()}>Cancel</button>
         </div>
       </form>}
@@ -116,6 +137,16 @@ export function HostedUsers({projectName,members,items,command,createAccount}:{
               const name=window.prompt('Name shown in this project',person.name);
               if (name?.trim()) void perform('rename-member',{email,name},'Project name saved.');
             }}>Edit display name</button>}
+            {resetPassword && person.id && person.id!==activeUser && <button type="button" disabled={busy} onClick={async ()=>{
+              if (!person.id || !window.confirm('Require a new password for '+person.name+' at their next sign-in?')) return;
+              setBusy(true);setError('');setCopied('');setAccountError('');
+              try {
+                const reset=await resetPassword(person.id);
+                setResult({...reset,role:person.role,type:'recovery'});
+                accountDialog.current?.showModal();
+              } catch(problem) {setError(problem instanceof Error ? problem.message : 'Could not require a password reset.');}
+              finally {setBusy(false);}
+            }}>Require password reset</button>}
             {email && <form className="actions" onSubmit={event=>{
               event.preventDefault();
               const role=new FormData(event.currentTarget).get('role');

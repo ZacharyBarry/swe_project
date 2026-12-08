@@ -52,11 +52,37 @@ export async function signedRead(client: DB, bucket: string, path: string) {
   return unwrap(await client.storage.from(bucket).createSignedUrl(path, 60)).signedUrl;
 }
 
+function passwordInput(value:unknown): string {
+  if (typeof value!=='string' || value.length<12 || Buffer.byteLength(value,'utf8')>72) {
+    throw new HttpError(400,'Use a password of at least 12 characters and at most 72 bytes.');
+  }
+  return value;
+}
+
+async function saveNewPassword(client:DB,userId:string,password:string) {
+  const {error}=await client.auth.admin.updateUserById(userId,{password,app_metadata:{punch_list_password_reset:false}});
+  if (error?.code==='weak_password' || error?.code==='same_password') throw new HttpError(400,'Choose a different, stronger password.');
+  if (error) throw error;
+}
+
 export function createHostedApp(getDb = backendSupabase) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api', (_req,res,next) => { res.setHeader('Cache-Control','private, no-store'); next(); });
   app.get('/api/health', (_req,res) => res.json({status:'ok',service:'punch-list-api'}));
+  app.post('/api/account-link',express.json({limit:'4kb'}),async (req,res) => {
+    const {type,token}=req.body ?? {};
+    const password=passwordInput(req.body?.password);
+    if ((type!=='invite' && type!=='recovery') || typeof token!=='string' || !/^[a-f0-9]{64}$/i.test(token)) {
+      throw new HttpError(400,'This link is invalid. Ask for a fresh link.');
+    }
+    const verified=await getDb().auth.verifyOtp({type,token_hash:token});
+    if (verified.error || !verified.data.user) throw new HttpError(400,'This link has expired or was already used. Ask for a fresh link.');
+    const client=getDb();
+    await saveNewPassword(client,verified.data.user.id,password);
+    if (verified.data.session) await client.auth.admin.signOut(verified.data.session.access_token,'global');
+    res.status(204).end();
+  });
   app.use('/api', async (req,res,next) => {
     const token = /^Bearer ([^\s]+)$/i.exec(req.get('authorization') ?? '')?.[1];
     if (!token) throw new HttpError(401,'Sign in to continue.');
@@ -67,12 +93,26 @@ export function createHostedApp(getDb = backendSupabase) {
       !user.identities?.some(identity => identity.provider === 'email')) {
       throw new HttpError(401,'Sign in with your confirmed email account.');
     }
+    if (user.app_metadata?.punch_list_password_reset===true && !(req.method==='POST' && req.path==='/me/complete-password-reset')) {
+      throw new HttpError(428,'Set a new password before continuing.');
+    }
     res.locals.actor = {id:user.id,email:user.email.toLowerCase()} satisfies Actor;
     res.locals.db = client;
     next();
   });
   app.use('/api', express.json({limit:'32kb'}));
 
+  app.post('/api/me/complete-password-reset', async (req,res) => {
+    const who=actor(res);
+    const password=passwordInput(req.body?.password);
+    const current=req.body?.current;
+    if (typeof current!=='string' || current===password) throw new HttpError(400,'Enter your current password and choose a different new password.');
+    const verified=await getDb().auth.signInWithPassword({email:who.email,password:current});
+    if (verified.error || verified.data.user?.id!==who.id) throw new HttpError(400,'The current password is incorrect.');
+    await saveNewPassword(db(res),who.id,password);
+    if (verified.data.session) await db(res).auth.admin.signOut(verified.data.session.access_token,'global');
+    res.status(204).end();
+  });
   app.get('/api/me', async (_req,res) => {
     const client = db(res), who = actor(res);
     const {error} = await client.rpc('bind_workspace_user',{actor:who.id,address:who.email});
@@ -145,6 +185,48 @@ export function createHostedApp(getDb = backendSupabase) {
         return [link.stamp_id,{stampId:link.stamp_id,itemId:link.item_id,sheetId:stamp.sheet_id,page:stamp.page_number,filename:'Sheet '+stamp.sheets.sheet_number+' · '+stamp.sheets.filename}];
       })),
     });
+  });
+
+  app.post('/api/projects/:project/invitations', async (req,res) => {
+    const client=db(res), who=actor(res), pid=project(req);
+    await member(client,who,pid,['owner']);
+    const {email,role}=req.body ?? {};
+    if (typeof email!=='string' || email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !roles.includes(role)) {
+      throw new HttpError(400,'Enter a valid email and project role.');
+    }
+    const address=email.trim().toLowerCase();
+    const existing=await client.from('project_members').select('role,user_id').eq('project_id',pid).eq('email',address).maybeSingle();
+    if (existing.error) throw existing.error;
+    if (existing.data?.user_id) throw new HttpError(409,'That account already exists. Choose Grant access to check their project access.');
+    const invite=await client.auth.admin.generateLink({type:'invite',email:address});
+    if (invite.error) {
+      if (['email_exists','user_already_exists'].includes(invite.error.code ?? '')) {
+        throw new HttpError(409,'That account already exists. Choose Grant access to add them to this project.');
+      }
+      throw invite.error;
+    }
+    const access=await write(client,who,pid,'grant',{email:address,role});
+    res.status(201).json({...access,email:address,token:invite.data.properties.hashed_token});
+  });
+
+  app.post('/api/projects/:project/members/:user/password-reset', async (req,res) => {
+    const client=db(res), who=actor(res), pid=project(req), target=id(req.params.user);
+    const admin=await client.from('workspace_admins').select('user_id').eq('user_id',who.id).maybeSingle();
+    if (admin.error) throw admin.error;
+    if (!admin.data) throw new HttpError(403,'Workspace administrator access required.');
+    await member(client,who,pid,['owner']);
+    await member(client,{id:target,email:''},pid);
+    if (target===who.id) throw new HttpError(400,'Use Change password for your own account.');
+    const result=await client.auth.admin.getUserById(target);
+    if (result.error) throw result.error;
+    const address=result.data.user?.email;
+    if (!address || !result.data.user?.email_confirmed_at) throw new HttpError(400,'The member must finish setting up their account first.');
+    const reset=await client.auth.admin.generateLink({type:'recovery',email:address});
+    if (reset.error) throw reset.error;
+    if (reset.data.user?.id!==target) throw new HttpError(409,'Account email changed. Reload the project and try again.');
+    const updated=await client.auth.admin.updateUserById(target,{app_metadata:{punch_list_password_reset:true}});
+    if (updated.error) throw updated.error;
+    res.json({email:address,token:reset.data.properties.hashed_token});
   });
 
   app.post('/api/projects/:project/accounts', async (req,res) => {

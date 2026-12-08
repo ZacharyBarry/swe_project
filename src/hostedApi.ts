@@ -17,12 +17,16 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
   return fetch(path,{...options,headers});
 }
 
+export class ApiError extends Error {
+  constructor(message:string,public status:number) { super(message); }
+}
+
 export async function api<T = void>(path: string, method = 'GET', data?: object): Promise<T> {
   const response=await apiFetch(path,{method,headers:data ? {'Content-Type':'application/json'} : undefined,
     body:data ? JSON.stringify(data) : undefined});
   if (!response.ok) {
     const result=await response.json().catch(() => null);
-    throw new Error(result?.error ?? 'Request failed. Try again.');
+    throw new ApiError(result?.error ?? 'Request failed. Try again.',response.status);
   }
   return response.status===204 ? undefined as T : response.json();
 }
@@ -50,7 +54,7 @@ export async function downloadFile(path: string, filename: string) {
   return new File([blob],filename,{type:blob.type});
 }
 
-export type ProjectAccess = {email:string;role:DemoUser['role'];pending?:boolean;existing?:boolean;self?:boolean;needsGrant?:boolean};
+export type ProjectAccess = {email:string;role:DemoUser['role'];pending?:boolean;existing?:boolean;self?:boolean;needsGrant?:boolean;token?:string;type?:'invite'|'recovery'};
 
 export type HostedProfile = {id:string;email:string;name:string;avatar?:string;canCreate:boolean;tourVersion?:number};
 export type HostedMember = Omit<DemoUser,'id'> & {id:string|null};

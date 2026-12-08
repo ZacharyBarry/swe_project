@@ -3,8 +3,44 @@ import type { Session } from '@supabase/supabase-js';
 import { Brand, WorkspaceShell } from './components/WorkspaceShell';
 import { ProjectWorkspace } from './App';
 import { ProjectsPage, projectRequest, type Project } from './features/projects/ProjectsPage';
-import { api, auth, downloadFile, uploadFile, type HostedProfile, type HostedState, type ProjectAccess } from './hostedApi';
+import { api, ApiError, auth, downloadFile, uploadFile, type HostedProfile, type HostedState, type ProjectAccess } from './hostedApi';
 import type { PendingIssue } from './features/drawings/issuePlacement';
+
+function PasswordSetup({type,token,onExit}:{type:'invite'|'recovery'|'required';token?:string;onExit:()=>void}) {
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function save(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const values=new FormData(event.currentTarget);
+    const password=values.get('password');
+    if (password!==values.get('confirm')) { setError('New passwords must match.'); return; }
+    setBusy(true);setError('');
+    try {
+      if (type==='required') await api('/api/me/complete-password-reset','POST',{current:values.get('current'),password});
+      else await api('/api/account-link','POST',{type,token,password});
+      await auth?.auth.signOut({scope:'local'});
+      history.replaceState(null,'',window.location.pathname+'#password-updated');
+      window.location.reload();
+    } catch(problem) {setError(problem instanceof Error ? problem.message : 'Could not set your password.');}
+    finally {setBusy(false);}
+  }
+  return <><header className="masthead"><div className="masthead-inner"><Brand /></div></header>
+    <main className="workspace-main"><section className="panel stack">
+      <h1>{type==='invite' ? 'Set up your Punch List account' : 'Set a new password'}</h1>
+      {type==='required' && <p>Your workspace administrator requested a password reset.</p>}
+      <form className="stack" onSubmit={save}>
+        {type==='required' && <label>Current password<input type="password" name="current" autoComplete="current-password" required /></label>}
+        <label>New password<input type="password" name="password" autoComplete="new-password" minLength={12} required /></label>
+        <label>Confirm new password<input type="password" name="confirm" autoComplete="new-password" minLength={12} required /></label>
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="actions">
+          <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
+          <button type="button" disabled={busy} onClick={onExit}>Back to sign in</button>
+        </div>
+      </form>
+    </section></main></>;
+}
 
 export function HostedApp() {
   const [session,setSession]=useState<Session|null>();
@@ -13,6 +49,14 @@ export function HostedApp() {
   const [selected,setSelected]=useState<Project>();
   const [error,setError]=useState('');
   const [signingIn,setSigningIn]=useState(false);
+  const [resetRequired,setResetRequired]=useState(false);
+  const [accountLink]=useState<{type:'invite'|'recovery';token:string} | undefined>(()=>{
+    const hash=window.location.hash;
+    if (!hash.startsWith('#account-setup?')) return;
+    const params=new URLSearchParams(hash.slice('#account-setup?'.length));
+    const type=params.get('type'),token=params.get('token') ?? '';
+    if (type==='invite' || type==='recovery') return {type,token};
+  });
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
   const pending=useRef(new Map<string,PendingIssue>());
@@ -37,8 +81,8 @@ export function HostedApp() {
 
   const identity=session?.user.id;
   useEffect(() => {
-    setProfile(undefined); setProjects([]); setSelected(undefined); pending.current.clear();
-    if (!identity) return;
+    setProfile(undefined); setProjects([]); setSelected(undefined); pending.current.clear(); setResetRequired(false);
+    if (!identity || accountLink) return;
     let active=true;
     setError('');
     void api<HostedProfile>('/api/me').then(async next => {
@@ -50,7 +94,11 @@ export function HostedApp() {
         if (!location.hash || location.hash==='#projects') history.replaceState(null,'','#overview');
         setSelected(last);
       }
-    }).catch(problem => { if (active) setError(problem.message); });
+    }).catch(problem => {
+      if (!active) return;
+      if (problem instanceof ApiError && problem.status===428) setResetRequired(true);
+      else setError(problem.message);
+    });
     return () => { active=false; };
   },[identity]);
 
@@ -90,6 +138,11 @@ export function HostedApp() {
     setProfile(await api<HostedProfile>('/api/me'));
   },[]);
 
+  if (accountLink) return <PasswordSetup {...accountLink} onExit={()=>{
+    history.replaceState(null,'',window.location.pathname);
+    window.location.reload();
+  }} />;
+  if (session && resetRequired) return <PasswordSetup type="required" onExit={()=>void logout()} />;
   if (!auth || !session || !profile) return <>
     <header className="masthead"><div className="masthead-inner"><Brand /></div></header>
     <main className="login-layout">
@@ -97,6 +150,7 @@ export function HostedApp() {
       <section className="login-content">
         <h1>{session ? 'Opening your workspace' : 'Sign in'}</h1>
         {(error || !auth) && <p role="alert" className="error">{error || 'Sign-in is unavailable. Configure the Supabase URL and publishable key.'}</p>}
+        {session===null && location.hash==='#password-updated' && <p role="status">Password saved. Sign in to continue.</p>}
         {auth && session===null && <form className="stack" onSubmit={login}>
           <label>Email<input type="email" autoComplete="username" value={email}
             onChange={event=>setEmail(event.target.value)} required disabled={signingIn} /></label>
@@ -153,6 +207,7 @@ function HostedProject({project,projects,user,pending,logout,open,home,changeAva
       user:{...user,role:state.role}, members:state.members, changeAvatar,
       command:async <T,>(operation:string,data:object) => {
         const result=await api<T>(path+'/actions/'+operation,'POST',data).catch(async problem => {
+          if (problem instanceof ApiError && problem.status===428) window.location.reload();
           if (problem instanceof Error && problem.message.includes('This item changed')) await reload().catch(() => {});
           throw problem;
         });
@@ -160,10 +215,11 @@ function HostedProject({project,projects,user,pending,logout,open,home,changeAva
         return result;
       },
       createAccount: async data => {
-        const result=await api<ProjectAccess>(path+'/accounts','POST',data);
+        const result=await api<ProjectAccess>(path+'/invitations','POST',data);
         try { await reload(); } catch { setError('Account created. Reload the project to refresh the Users list.'); }
         return result;
       },
+      resetPassword:user.canCreate ? userId=>api(path+'/members/'+userId+'/password-reset','POST',{}) : undefined,
       loadPhoto,
       refresh:reload, error,
     }} />;
