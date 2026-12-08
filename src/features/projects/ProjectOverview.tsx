@@ -1,60 +1,31 @@
+import type { PunchItem, PunchItemStatus } from '../punch-list/punchItems';
+import { StatusLabel } from '../punch-list/StatusLabel';
 
-export function ProjectOverview({ name, temporary = false }: { name: string; temporary?: boolean }) {
-  return (
-    <>
-      <section className="project-summary" aria-labelledby="project-name">
-        <div className="project-copy">
-          <p className="project-label">Project overview</p>
-          <h2 id="project-name">{name}</h2>
-          <p>Drawings and punch-list work for this project.</p>
-        </div>
-        <dl className="project-details">
-          <div>
-            <dt>Location</dt>
-            <dd>Not specified</dd>
-          </div>
-          <div>
-            <dt>Workspace</dt>
-            <dd>{name}</dd>
-          </div>
-        </dl>
-      </section>
+const statuses = ['Open', 'In Progress', 'Ready for Review', 'Completed'] as const;
 
-      <section className="project-tools" aria-labelledby="tools-title">
-        <div className="section-heading">
-          <h2 id="tools-title">Workspace</h2>
-          <span>Available sections</span>
-        </div>
-        <div className="tool-row">
-          <span className="tool-number" aria-hidden="true">
-            01
-          </span>
-          <div className="tool-description">
-            <h3>Drawings</h3>
-            <p>Open and view a PDF drawing.</p>
-          </div>
-          <a className="open-link" href="#drawings">
-            Open drawings
-          </a>
-        </div>
-        <div className="tool-row">
-          <span className="tool-number" aria-hidden="true">
-            02
-          </span>
-          <div className="tool-description">
-            <h3>Punch List</h3>
-            <p>Add issues and track their status during this session.</p>
-          </div>
-          <a className="open-link" href="#punch-list">
-            Open punch list
-          </a>
-        </div>
-      </section>
-      <p className="prototype-note">
-        {temporary
-          ? 'This is a temporary local project. Projects, drawings, stamps, punch-list items, and photos are lost when this page is refreshed. Use Keep for this session on Drawings to try temporary stamps.'
-          : 'Use Save drawing to keep PDFs in this project. Punch-list items are temporary and are lost when this page is refreshed.'}
-      </p>
-    </>
-  );
+export function ProjectOverview({ items, contractorId, canReview, onList }: {
+  items: PunchItem[];
+  contractorId?: string;
+  canReview: boolean;
+  onList: (filter: {status?: PunchItemStatus; assignee?: string; itemId?: string}) => void;
+}) {
+  const queue = contractorId
+    ? items.filter(item => item.assignee?.id === contractorId && item.status !== 'Completed')
+    : items.filter(item => item.status === 'Ready for Review');
+  return <>
+    <div className="section-head"><h1>Dashboard</h1><a className="button" href="#drawings">Open drawings</a></div>
+    <div className="metrics">{statuses.map(status =>
+      <button type="button" key={status} className="metric" onClick={() => onList({status})}>
+        <strong>{items.filter(item => item.status === status).length}</strong><StatusLabel status={status} />
+      </button>)}</div>
+    <section className="panel dashboard-queue">
+      <div className="section-head"><h2>{contractorId ? 'Assigned to me' : canReview ? 'Ready for review' : 'Punch list'}</h2>
+        <button type="button" onClick={() => onList(contractorId ? {assignee: contractorId} : canReview ? {status: 'Ready for Review'} : {})}>{contractorId ? 'View assigned items' : 'View punch list'}</button>
+      </div>
+      {(contractorId || canReview) && (queue.length ? <ul className="rows">{queue.slice(0, 5).map(item =>
+        <li key={item.id}><button type="button" className="text-button" onClick={() => onList({itemId: item.id})}>{item.title}</button><StatusLabel status={item.status} /></li>)}</ul>
+        : <p className="muted">{contractorId ? 'No active items assigned to you.' : 'No items are ready for review.'}</p>)}
+      {!contractorId && !canReview && <p className="muted">{items.length} {items.length === 1 ? 'item' : 'items'} in this project.</p>}
+    </section>
+  </>;
 }

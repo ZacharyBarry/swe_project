@@ -8,7 +8,7 @@ import { canDemoAction, demoActor } from './demoPermissions';
 import { PunchItemDetails } from '../punch-list/PunchItemDetails';
 import { demoApprover, demoContractors } from '../punch-list/punchWorkflow';
 import { createPunchItem, type PunchItem } from '../punch-list/punchItems';
-import { Sidebar } from '../../components/Sidebar';
+import { WorkspaceShell } from '../../components/WorkspaceShell';
 import { StampItemLink } from '../drawings/StampItemLink';
 import { ProjectsPage } from '../projects/ProjectsPage';
 
@@ -37,7 +37,7 @@ test('login screen documents every public test account and the simulated-securit
   const user = createDemoSession(true).login('owner@demo.test', DEMO_PASSWORD);
   const bar = renderToStaticMarkup(createElement(DemoUserBar, { user, onLogout: () => {} }));
   assert.match(bar, /Admin\/Owner/);
-  assert.match(bar, /Log out \/ Switch account/);
+  assert.match(bar, /Log out/);
 });
 
 test('contractors get read-only unassigned items and their own comment identity on assigned work', () => {
@@ -49,7 +49,7 @@ test('contractors get read-only unassigned items and their own comment identity 
   assert.match(unassigned, /disabled="">Approve completion/);
   const assigned = details('doors@demo.test', { ...item, assignee: demoContractors(projectId)[0] });
   assert.match(assigned, />Add comment</);
-  assert.match(assigned, /Comment author: Sample Doors Contractor \(demo\)/);
+  assert.match(assigned, /Progress comment/);
   assert.doesNotMatch(assigned, /Comment as/);
   assert.doesNotMatch(assigned, />Edit item</);
 });
@@ -67,9 +67,9 @@ test('read-only users can view linked items but cannot change links, manage proj
     items: [{ id: 'i', title: 'Door' }], getLink: () => 'i', setLink: () => {}, onViewItem: () => {},
   } }));
   assert.match(html, /disabled="">Remove link/);
-  assert.doesNotMatch(html, /disabled="">View Linked Item/);
-  assert.match(html, />View Linked Item</);
-  const sidebar = renderToStaticMarkup(createElement(Sidebar, { currentPage: 'punch-list', projectName: 'Demo', canExportReports: false }));
+  assert.doesNotMatch(html, /disabled="">View item/);
+  assert.match(html, />View item</);
+  const sidebar = renderToStaticMarkup(createElement(WorkspaceShell, {page: 'punch-list', name: 'Demo', canExport: false, onLogout: () => {}, children: null}));
   assert.doesNotMatch(sidebar, /href="#reports"/);
   const projects = renderToStaticMarkup(createElement(ProjectsPage, { onOpen: () => {}, canManage: false }));
   assert.doesNotMatch(projects, />Create project</);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectReportData } from './projectReportData';
 import type { GeneratedProjectReport } from './generateProjectReport';
+import { PdfReportPreview } from './PdfReportPreview';
 import './report.css';
 
 type Preview = Omit<GeneratedProjectReport, 'bytes'> & { url: string };
@@ -39,20 +40,18 @@ export function ReportPage({ project, items, beforeGenerate }: ProjectReportData
   return <div className="report-page">
     <section className="report-panel" aria-labelledby="project-report-heading" aria-busy={busy}>
       <div>
-        <h2 id="project-report-heading">Project Report</h2>
-        <p>Project: <strong>{project.name}</strong></p>
-        <p>Includes all {items.length} punch-list {items.length === 1 ? 'item' : 'items'}, including items without stamps.</p>
-        <p className="report-note">Search and filters do not affect this report. Items and photos currently come from this browser session.</p>
+        <h2 id="project-report-heading">Project report</h2>
+        <p><strong>{project.name}</strong> · {items.length} {items.length === 1 ? 'item' : 'items'}</p>
         {!items.length && <p>No items yet. You can generate an empty project report.</p>}
       </div>
       <button type="button" className="report-primary" disabled={busy} onClick={() => void generate()}>
-        {busy ? 'Generating PDF...' : 'Generate PDF Report'}
+        {busy ? 'Generating PDF…' : 'Generate PDF'}
       </button>
       {busy && <p role="status">Generating your project report...</p>}
       {error && <p className="report-error" role="alert">{error}</p>}
     </section>
     <section className="report-panel report-preview" aria-labelledby="report-preview-heading">
-      <h2 id="report-preview-heading">Report Preview</h2>
+      <h2 id="report-preview-heading">Preview</h2>
       {report ? <>
         <p role="status">PDF report generated successfully. {report.itemCount} {report.itemCount === 1 ? 'item' : 'items'} across {report.pageCount} {report.pageCount === 1 ? 'page' : 'pages'}. Ready to download.</p>
         {report.warnings.length > 0 && <div className="report-warning" role="alert">
@@ -60,12 +59,11 @@ export function ReportPage({ project, items, beforeGenerate }: ProjectReportData
           <ul>{report.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         </div>}
         <p>Generated: {report.generatedAt.toLocaleString()}</p>
-        <iframe title={`PDF report preview for ${project.name}`} src={report.url} />
         <a className="report-download" href={report.url} download={report.filename} onClick={event => {
           try { beforeGenerate?.(); }
           catch (problem) { event.preventDefault(); setError(problem instanceof Error ? problem.message : 'Demo report access denied.'); }
-        }}>Download Generated PDF</a>
-        <p className="report-note">If the preview is unavailable in your browser, download the PDF to open it.</p>
+        }}>Download PDF</a>
+        <PdfReportPreview key={report.url} url={report.url} pages={report.pageCount} />
       </> : <p>Generate a report to preview and download it here.</p>}
     </section>
     <a href="#punch-list">Back to Punch List</a>

@@ -6,6 +6,6 @@ export type ProjectItemScope = {
 export type StampItemLinks = {
   items: ProjectItemScope['items'];
   getLink: (stampId: string) => string | null;
-  setLink: (stampId: string, itemId: string | null) => void;
+  setLink: (stampId: string, itemId: string | null, page?: number) => void;
   onViewItem?: (itemId: string) => void;
 };

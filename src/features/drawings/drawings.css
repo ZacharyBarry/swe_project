@@ -1,169 +1,42 @@
-.drawing-file-bar,
-.pdf-toolbar,
-.pdf-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.stamp-item-link { flex-basis: 100%; padding: 14px; border: 1px solid #d8dad4; background: white; min-width: 0; }
-.stamp-item-link label { display: grid; gap: 8px; font-weight: 600; }
-.stamp-item-link select { padding: 10px; max-width: 100%; font: inherit; }
-.stamp-item-link button { margin: 0 10px 8px 0; }
-
-.drawing-file-bar {
-  padding: 22px;
-  border: 1px solid #d8dad4;
-  background: #fafaf7;
-}
-
-.drawing-file-bar label {
-  font-weight: 600;
-}
-
-.drawing-file-bar p,
-.drawing-note {
-  margin: 6px 0 0;
-  color: #656a6c;
-  font-size: 12px;
-}
-
-.drawing-file-bar input {
-  max-width: 100%;
-  font: inherit;
-}
-
-.pdf-toolbar {
-  padding: 20px 0 14px;
-}
-
-.pdf-filename {
-  overflow-wrap: anywhere;
-  min-width: 0;
-  font-weight: 600;
-}
-
-.pdf-pagination {
-  justify-content: flex-start;
-  font-size: 12px;
-}
-
-.pdf-pagination button,
-.drawing-file-bar input::file-selector-button {
-  padding: 9px 12px;
-  border: 1px solid #bfc3be;
-  border-radius: 3px;
-  background: #fafaf7;
-  color: #252729;
-  font: inherit;
-  cursor: pointer;
-}
-
-.drawing-file-bar input::file-selector-button {
-  margin-right: 12px;
-}
-
-.pdf-pagination button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.drawings button:focus-visible,
-.drawings input:focus-visible {
-  outline: 2px solid #a87b14;
-  outline-offset: 4px;
-}
-
-.pdf-stage {
-  padding: 20px;
-  min-height: 260px;
-  border: 1px solid #d8dad4;
-  background: #e3e5df;
-}
-
-.pdf-page canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-width: 1100px;
-  margin: auto;
-}
-
-.drawing-empty {
-  padding: 40px 0;
-  min-height: 250px;
-}
-
-.drawing-empty h2 {
-  font-size: 20px;
-  font-weight: 500;
-}
-
-.drawing-empty p,
-.drawing-message {
-  color: #656a6c;
-}
-
-.drawing-error {
-  color: #952f24;
-}
-
-.drawing-note {
-  margin: 14px 0 28px;
-}
-
-@media (max-width: 650px) {
-  .pdf-stage {
-    padding: 8px;
-  }
-}
-
-.drawing-file-bar button, .saved-drawings button {
-  padding: 9px 12px; border: 1px solid #bfc3be; border-radius: 3px;
-  background: #fafaf7; color: #252729; font: inherit; cursor: pointer;
-}
-.drawing button:disabled { opacity: .5; cursor: default; }
-.drawing button:focus-visible { outline: 2px solid #a87b14; outline-offset: 4px; }
-.saved-drawings { padding: 16px 0; }
-.saved-drawings ul { display: flex; flex-wrap: wrap; gap: 10px; padding: 0; list-style: none; }
-.saved-drawings button { overflow-wrap: anywhere; max-width: 100%; }
-
-.pdf-zoom, .stamp-toolbar, .stamp-actions, .stamp-list {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
-}
-.pdf-zoom { margin: 0 0 16px; }
-.stamp-toolbar { margin: 0 0 12px; }
-.stamp-workspace button, .pdf-zoom button {
-  padding: 9px 12px; border: 1px solid #bfc3be; border-radius: 3px;
-  background: #fafaf7; color: #252729; font: inherit; cursor: pointer;
-}
-.stamp-workspace button[aria-pressed="true"] { background: #d8b45e; border-color: #a58439; }
-.stamp-workspace .drawing-error { padding: 10px; border: 1px solid #c98a81; background: #fff3ef; }
-.pdf-pan { overflow: auto; max-height: 70vh; min-height: 220px; cursor: grab; touch-action: pan-x pan-y; }
+.drawing-picker { display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; margin-bottom: 1rem; }
+.drawing-picker > label { flex: 1 1 250px; max-width: 500px; }
+.upload-button { position: relative; display: inline-flex; overflow: hidden; }
+.upload-button:focus-within { outline: 3px solid var(--focus); outline-offset: 3px; }
+.upload-button input { opacity: 0; position: absolute; inset: 0; width: 100%; cursor: pointer; }
+.upload-button:has(:disabled) { opacity: .55; }
+.pdf-filename { overflow-wrap: anywhere; margin-top: 1.2rem; }
+.stamp-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+.stamp-workspace:has(.stamp-editor) { grid-template-columns: minmax(0, 1fr) minmax(285px, 360px); }
+.viewer-toolbar, .stamp-workspace > p, .stamp-panel { grid-column: 1 / -1; }
+.viewer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .85rem; padding: .65rem; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }
+.tool-group { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.tool-group + .tool-group { border-left: 1px solid var(--line); padding-left: .75rem; }
+.tool-group button { min-width: 44px; }
+.toolbar-value { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
+.pdf-stage { min-width: 0; padding: clamp(.35rem, 1.25vw, 1rem); background: #e6e6e1; border: 1px solid var(--line); border-radius: var(--radius); }
+.pdf-pan { overflow: auto; max-height: 68vh; min-height: 220px; cursor: grab; touch-action: pan-x pan-y; }
 .pdf-pan.is-placing { cursor: crosshair; }
 .pdf-pan:active:not(.is-placing) { cursor: grabbing; }
-.pdf-surface { position: relative; background: white; margin: 0 auto; flex-shrink: 0; }
-.pdf-canvas-host { position: absolute; inset: 0; pointer-events: none; }
+.pdf-surface { position: relative; background: white; margin: 0 auto; }
+.pdf-canvas-host, .stamp-overlay { position: absolute; inset: 0; }
 .pdf-canvas-host canvas { display: block; width: 100%; height: 100%; }
-.stamp-overlay { position: absolute; inset: 0; pointer-events: none; }
+.stamp-overlay { pointer-events: none; }
 .stamp-workspace .stamp-marker {
-  position: absolute; width: 44px; height: 44px; padding: 0; border: 0;
-  transform: translate(-50%, -50%); display: grid; place-items: center;
-  background: transparent; pointer-events: auto; border-radius: 50%;
+  position: absolute; width: 44px; height: 44px; padding: 0; border: 0; transform: translate(-50%, -50%);
+  display: grid; place-items: center; background: transparent; pointer-events: auto; border-radius: 50%;
 }
-.stamp-marker span { display: grid; place-items: center; width: 25px; height: 25px; border: 2px solid #664b12; border-radius: 50%; background: #f3cf6c; color: #302200; font: bold 17px Arial, sans-serif; }
-.stamp-marker.selected span { outline: 3px solid #235a94; outline-offset: 3px; }
+.stamp-marker span { display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid #392800; border-radius: 50%; background: var(--gold); color: #291800; font-weight: 800; }
+.stamp-marker.selected span { outline: 3px solid var(--focus); outline-offset: 2px; }
 .stamp-marker.draft { pointer-events: none; }
 .stamp-marker.draft span { border-style: dashed; background: #fff5ce; }
-.stamp-panel { margin-top: 18px; padding: 18px; border: 1px solid #d8dad4; background: #fafaf7; }
-.stamp-panel h2 { margin-top: 0; font-size: 18px; }
-.stamp-list { padding: 0; list-style: none; }
-.stamp-actions { align-items: flex-start; }
-.stamp-actions p, .stamp-actions [role="group"] { flex-basis: 100%; }
-.stamp-editor fieldset { display: flex; flex-wrap: wrap; gap: 12px; border: 0; padding: 0; }
-.stamp-editor label { display: grid; gap: 6px; font-weight: 600; }
-.stamp-editor input, .stamp-editor select { width: 150px; padding: 9px; font: inherit; border: 1px solid #bfc3be; border-radius: 3px; background: white; }
-.stamp-editor > button { margin-right: 10px; }
-@media (max-width: 650px) { .stamp-panel { padding: 12px; } .pdf-pan { max-height: 60vh; } }
+.stamp-list { list-style: none; display: flex; gap: .4rem; padding: 0; flex-wrap: wrap; }
+.stamp-editor { align-self: start; }
+.stamp-editor h2, .stamp-editor p { margin-bottom: 0; }
+.stamp-item-link { display: flex; align-items: end; gap: .6rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.stamp-item-link label { flex: 1 1 230px; max-width: 450px; }
+.position-details > summary { padding: .45rem 0; min-height: 44px; }
+@media (max-width: 960px) {
+  .stamp-workspace:has(.stamp-editor) { grid-template-columns: minmax(0,1fr); }
+  .stamp-editor { position: fixed; z-index: 12; inset: auto 0 0; margin: 0 auto; width: min(100%, 620px); max-height: 66dvh; overflow: auto; border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px #0003; }
+}
+@media (max-width: 640px) { .tool-group + .tool-group { border: 0; padding-left: 0; } }

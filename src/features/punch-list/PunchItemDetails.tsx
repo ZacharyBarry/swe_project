@@ -11,7 +11,11 @@ import {
   type PunchItemStatus,
 } from './punchItems';
 
+import type { DrawingLocation } from '../drawings/issuePlacement';
+
 type PunchItemDetailsProps = {
+  locations?: DrawingLocation[];
+  onShowDrawing?: (location: DrawingLocation) => void;
   demoAccess?: DemoAccess;
   workflow?: PunchWorkflowActions;
   item: PunchItem;
@@ -73,6 +77,8 @@ export function PunchItemDetails({
   onAttachImage,
   onRemoveImage,
   onStatusChange,
+  locations = [],
+  onShowDrawing,
 }: PunchItemDetailsProps) {
   const [editing, setEditing] = useState(false);
   const [imageError, setImageError] = useState('');
@@ -103,7 +109,10 @@ export function PunchItemDetails({
 
   return (
     <section className="punch-list-panel punch-list-details" aria-labelledby="item-details-heading">
-      <h2 id="item-details-heading" ref={heading} tabIndex={-1}>Item details</h2>
+      <h2 id="item-details-heading" ref={heading} tabIndex={-1}>{item.title}</h2>
+      {locations.map((location, index) => <button key={location.stampId} type="button" onClick={() => onShowDrawing?.(location)}>
+        Show on drawing{locations.length > 1 ? ' · Pin ' + (index + 1) + ', page ' + location.page : ''}
+      </button>)}
       {editing && canEdit ? (
         <PunchItemForm
           key={item.id}
@@ -115,7 +124,6 @@ export function PunchItemDetails({
         />
       ) : (
         <>
-          <h3>{item.title}</h3>
           <dl className="punch-list-details-fields">
             <div>
               <dt>Description</dt>
@@ -152,7 +160,7 @@ export function PunchItemDetails({
       )}
       {workflow && <PunchItemWorkflow item={item} actions={workflow} />}
       <div className="punch-list-attachments">
-        <h3>Images ({item.attachments.length})</h3>
+        <h3>Photos ({item.attachments.length})</h3>
         <label htmlFor="punch-item-image">Attach a JPEG or PNG image</label>
         <input
           id="punch-item-image"

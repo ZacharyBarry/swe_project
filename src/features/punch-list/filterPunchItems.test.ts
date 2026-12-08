@@ -1,3 +1,4 @@
+import { createPunchItem } from './punchItems';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { filterPunchItems, filterValues } from './filterPunchItems';
@@ -27,4 +28,11 @@ test('category and location filters combine with search and status', () => {
   assert.deepEqual(filterPunchItems(items, 'In Progress', 'door', 'Doors', 'Room 210'), []);
   assert.deepEqual(filterValues(items, 'category'), ['Doors', 'Paint']);
   assert.deepEqual(filterValues(items, 'roomLocation'), ['Room 210', 'Room 310']);
+});
+
+test('assignee and unassigned filters combine with status and search', () => {
+  const door = createPunchItem('a', {title: 'Door plate', description: 'Fix fasteners', roomLocation: 'Level 2', category: 'Doors'});
+  const assigned = {...door, id: 'b', assignee: {id: 'doors', name: 'Doors contractor'}};
+  assert.deepEqual(filterPunchItems([door, assigned], 'Open', 'plate', 'Doors', 'Level 2', 'doors'), [assigned]);
+  assert.deepEqual(filterPunchItems([door, assigned], 'Open', '', '', '', 'unassigned'), [door]);
 });

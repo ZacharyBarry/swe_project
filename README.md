@@ -65,13 +65,14 @@ The original PDF is never modified. Unsaved stamp drafts are discarded when leav
 
 ### Presentation workflow (demo only)
 
-1. Log in as **Admin/Owner**, create a project, add two punch-list items, and optionally attach a JPEG/PNG. Open Drawings, keep a PDF for the session, place a stamp, and select **Save stamp**.
-2. Select that stamp and use **Linked punch-list item** to choose an item in the current project. Change the dropdown or use **Remove link** to unlink it. One item can have multiple stamps; standalone items and stamps still work. Missing items show an unavailable message and can be unlinked.
-3. Choose **View Linked Item** to open its details. Assign **Sample Doors Contractor (demo)**. Log out and sign in as `doors@demo.test`, reopen the same project/item, then add progress notes/photos and set **Ready for Review**. Unassigned items stay read-only. Try `electrical@demo.test` to verify that another contractor cannot modify the Doors item.
-4. Log in as `architect@demo.test` to demonstrate stamp/item management and assignment; drawing upload and final approval are unavailable. Then return as `owner@demo.test` and choose **Approve completion (demo)** on the ready item. This sets **Completed** and records the active owner and timestamp. Changing status or editing completed item details clears approval; edited details return to Ready for Review. Completed items are read-only for contractors.
-5. As owner or architect, generate a report. It includes all project items (even unstamped or filtered-out ones), contractor assignments, comments/authors/timestamps, photos, and clearly labeled simulated approval information. Contractor accounts cannot open the report screen via navigation or the `#reports` hash.
 
-Navigate between Drawings, Punch List, Reports, and Projects to demonstrate that links and item workflow metadata remain available in the current browser session. Reopen a drawing from **Temporary drawings** rather than selecting the same PDF again. Refreshing clears all demo data. The new workflow controls are supplied only in opt-in demo mode; no production linking/assignment/comment/approval APIs, database schema, authentication, or role checks are added or bypassed. `punchWorkflow.ts` contains the item update helpers and replaceable sample contractor/user directories. Future integration must validate these operations on the backend using authenticated project membership and roles.
+1. Sign in as **Admin/Owner**, create a project, open Drawings, and keep a PDF for the session.
+2. Choose **Place issue**, mark the drawing, fill in the title and description, and choose **Save issue**. **View item** opens the punch-list entry. **Show on drawing** returns to its mark. The **More** menu offers keyboard placement at center, linking an existing item, and placing a standalone stamp.
+3. Assign the item to the Doors contractor. Log out, sign in as `doors@demo.test`, and open **Assigned to me** in the project dashboard. Add a progress comment or photo and mark the item **Ready for Review**.
+4. Sign in as the owner and open the review queue. Approve the item to mark it **Completed**. Architects can create and assign items and export reports. Contractors can document their own assigned items.
+5. Open **Reports** as the owner or architect. Generate, preview, and download the project PDF. Reports include unstamped items and disregard the active list filters.
+
+Demo data survives navigation and account switching until refresh. In the normal local workspace, stamps use the existing storage API and item links last for the browser session. The linked item can be created without changing the API or database schema.
 
 To disable, stop the frontend, remove the flag, restart, and refresh:
 
@@ -92,7 +93,7 @@ Report these results as **simulated authentication and UI/action workflow tests*
 
 ## Project PDF reports (SCRUM-94)
 
-Open a project, then choose **Generate PDF Report** from Punch List (or **PDF Report Export** in the sidebar). Generate the report, review the preview, and choose **Download Generated PDF**. Empty projects can also produce a report. Generation errors appear beside the action; unreadable photos produce warnings and retain their filenames in the PDF.
+Open a project, then choose **Reports**. Generate the report, review the preview, and choose **Download PDF**. Empty projects can also produce a report. Generation errors appear beside the action; unreadable photos produce warnings and retain their filenames in the PDF.
 
 Reports include the selected project's complete in-memory item list, regardless of search, filters, or stamps. They contain the project name/ID, local generation date, item IDs, titles, descriptions, statuses, locations, categories, assignments, comments, completion approval information, and attached JPEG/PNG photos. Text and photos flow across numbered pages. Simulated approval is explicitly identified in the report. The standard PDF font supports Latin/Windows-1252 text; unsupported characters such as emoji produce an actionable error instead of silently losing text.
 

@@ -12,6 +12,7 @@ type PunchItemFormProps = {
   onSave: (fields: PunchItemFields) => void;
   onCancel?: () => void;
   resetAfterSave?: boolean;
+  autoFocus?: boolean;
 };
 
 export function PunchItemForm({
@@ -21,6 +22,7 @@ export function PunchItemForm({
   onSave,
   onCancel,
   resetAfterSave = false,
+  autoFocus = false,
 }: PunchItemFormProps) {
   const [fields, setFields] = useState(initialValues);
   const [error, setError] = useState('');
@@ -49,6 +51,7 @@ export function PunchItemForm({
       <label htmlFor={`${idPrefix}-title`}>Title</label>
       <input
         id={`${idPrefix}-title`}
+        autoFocus={autoFocus}
         value={fields.title}
         onChange={(event) => updateField('title', event.target.value)}
         maxLength={150}
@@ -78,7 +81,7 @@ export function PunchItemForm({
       />
       {error && <p className="punch-list-error" role="alert">{error}</p>}
       <div className="punch-list-actions">
-        <button type="submit">{submitLabel}</button>
+        <button className="primary" type="submit">{submitLabel}</button>
         {onCancel && (
           <button type="button" className="punch-list-secondary" onClick={onCancel}>
             Cancel

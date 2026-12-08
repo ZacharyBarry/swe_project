@@ -1,18 +1,21 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { pointFromClient, pointToDisplay, type Viewport, type Position } from './stampCoordinates';
 import { apiStampClient, type StampClient, type Draft, type Stamp, type StampType } from './stampApi';
+import { emptyPunchItemFields, normalizePunchItemFields, validatePunchItemFields, type PunchItemFields } from '../punch-list/punchItems';
+import { savePlacedIssue, type PlacementSession } from './issuePlacement';
 import { DrawingGesture } from './drawingGesture';
 import { StampItemLink } from './StampItemLink';
 import type { StampItemLinks } from './stampItemLinks';
 import { zoomFromWheel, scrollToZoomAnchor, type ZoomAnchor } from './wheelZoom';
 
-export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange, stampClient = apiStampClient, temporary = false, itemLinks, canWriteStamps = true }: {
+export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange, stampClient = apiStampClient, temporary = false, itemLinks, canWriteStamps = true, toolbar, placement, focusStampId, onDraftChange }: {
   pdf: PDFDocumentProxy; pageNumber: number; sheetId: string | null; zoom: number;
   onZoomChange: (zoom: number) => void; disabled: boolean; onBusyChange: (busy: boolean) => void;
   stampClient?: StampClient; temporary?: boolean;
   itemLinks?: StampItemLinks;
-  canWriteStamps?: boolean;
+  canWriteStamps?: boolean; toolbar: ReactNode; placement: PlacementSession; focusStampId?: string;
+  onDraftChange: (dirty: boolean) => void;
 }) {
   const { loadStamps, loadTypes, saveStamp, removeStamp } = stampClient;
   const canvasHost = useRef<HTMLDivElement>(null), surface = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null);
@@ -27,8 +30,15 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
   const busy = requestBusy || disabled;
   const [error, setError] = useState(''), [message, setMessage] = useState('');
   const [reload, setReload] = useState(0), [confirmDelete, setConfirmDelete] = useState(false);
+  const [mode, setMode] = useState<'issue' | 'existing' | 'stamp'>('issue');
+  const [fields, setFields] = useState<PunchItemFields>(emptyPunchItemFields);
+  const [existingId, setExistingId] = useState('');
+  const [formError, setFormError] = useState('');
+  const placeButton = useRef<HTMLButtonElement>(null);
+  const saving = useRef(false);
+  const recoveryKey = sheetId + ':' + pageNumber;
   const selected = stamps.find(stamp => stamp.id === selectedId);
-  const editable = Boolean(canWriteStamps && sheetId && view && !loading && !error && types.length);
+  const editable = Boolean(canWriteStamps && sheetId && view && !loading && types.length);
   const typeName = (id: string) => types.find(type => type.id === id)?.name ?? 'Issue';
   useEffect(() => { onBusyChange(requestBusy); return () => onBusyChange(false); }, [requestBusy, onBusyChange]);
   useEffect(() => {
@@ -111,19 +121,41 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
       .then(([rows, catalog]) => {
         if (controller.signal.aborted) return;
         setStamps(rows); setTypes(catalog); setTypeId(catalog[0]?.id ?? '');
+        if (focusStampId && rows.some(stamp => stamp.id === focusStampId)) setSelectedId(focusStampId);
+        const pending = placement.pending.get(recoveryKey);
+        if (pending && canWriteStamps && placement.canCreate) {
+          setFields(pending.fields);
+          setMode('issue'); setPlacing(true);
+          setDraft({...pending.draft, attempted: true});
+          setFormError('Finish saving the issue you started on this page.');
+        }
         if (!catalog.length) setError('No stamp types are configured. Apply the stamp migration.');
       })
       .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [sheetId, pageNumber, reload, stampClient]);
+  }, [sheetId, pageNumber, reload, stampClient, focusStampId]);
+  useEffect(() => {
+    if (focusStampId && selectedId === focusStampId && view) {
+      const mark = document.getElementById('drawing-stamp-' + focusStampId);
+      mark?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    }
+  }, [focusStampId, selectedId, view]);
+
   function select(stamp: Stamp) {
-    if (busy || draft?.attempted) return;
+    if (busy || draft?.attempted || !cancelDraft(true)) return;
     setSelectedId(stamp.id); setDraft(null); setPlacing(false); setConfirmDelete(false); setMessage('');
   }
-  function begin(position?: Position) {
-    if (!editable || busy) return;
-    setSelectedId(null); setConfirmDelete(false); setMessage(''); setDraft(null); setPlacing(true);
+  function cancelDraft(ask = false) {
+    if (draft?.attempted && !draft.original && mode === 'issue') return false;
+    if (ask && Object.values(fields).some(value => value.trim()) && !window.confirm('Discard the unsaved issue details?')) return false;
+    setDraft(null); setPlacing(false); setFormError(''); setFields(emptyPunchItemFields);
+    onDraftChange(false);
+    return true;
+  }
+  function begin(nextMode: typeof mode, position?: Position) {
+    if (!editable || busy || draft?.attempted || !cancelDraft(true)) return;
+    setMode(nextMode); setExistingId(''); setSelectedId(null); setConfirmDelete(false); setMessage(''); setPlacing(true);
     if (position) setDraft({ id: crypto.randomUUID(), stamp_type_id: typeId, ...position });
   }
   function place(x: number, y: number) {
@@ -132,23 +164,52 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
     if (point) setDraft(current => current ? { ...current, ...point } : { id: crypto.randomUUID(), stamp_type_id: typeId, ...point });
   }
   async function save() {
-    if (!canWriteStamps || !sheetId || !draft || busy) return;
-    setBusy(true); setError(''); setMessage(''); setDraft({ ...draft, attempted: true });
+    if (!canWriteStamps || !sheetId || !draft || busy || saving.current) return;
+    const createsItem = !draft.original && mode === 'issue';
+    const cleanFields = normalizePunchItemFields(fields);
+    const problem = createsItem ? validatePunchItemFields(cleanFields) : mode === 'existing' && !draft.original && !existingId ? 'Choose an item to link.' : null;
+    if (problem) { setFormError(problem); return; }
+    if (createsItem && !placement.canCreate) return;
+    saving.current = true;
+    setBusy(true); onDraftChange(true); setFormError(''); setMessage(''); setDraft({ ...draft, attempted: true });
     try {
-      const saved = await saveStamp(sheetId, pageNumber, draft);
-      setStamps(rows => [...rows.filter(s => s.id !== saved.id), saved].sort((a,b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)));
-      setSelectedId(saved.id); setDraft(null); setPlacing(false); setMessage(temporary ? 'Stamp kept for this session only.' : 'Stamp saved.');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Save was not confirmed. Retry or reload stamps.'); }
-    finally { setBusy(false); }
+      let saved: Stamp;
+      if (createsItem) {
+        const pending = placement.pending.get(recoveryKey) ?? {draft, fields: cleanFields, itemId: crypto.randomUUID()};
+        placement.pending.set(recoveryKey, pending);
+        saved = await savePlacedIssue(pending, sheetId, pageNumber, saveStamp, placement.commit);
+        placement.pending.delete(recoveryKey);
+      } else {
+        saved = await saveStamp(sheetId, pageNumber, draft);
+        if (!draft.original && mode === 'existing') itemLinks?.setLink(saved.id, existingId, pageNumber);
+      }
+      setStamps(rows => [...rows.filter(stamp => stamp.id !== saved.id), saved].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)));
+      setSelectedId(saved.id); setDraft(null); setPlacing(false); setFields(emptyPunchItemFields);
+      onDraftChange(false);
+      setMessage(createsItem ? 'Issue added to the punch list.' : 'Stamp saved.');
+      requestAnimationFrame(() => document.getElementById('stamp-selection')?.focus({preventScroll: true}));
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Save was not confirmed. Try again.');
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   }
   async function remove() {
     if (!canWriteStamps || !sheetId || !selected || busy) return;
     setBusy(true); setError(''); setMessage('');
     try {
-      await removeStamp(sheetId, selected); setStamps(rows => rows.filter(s => s.id !== selected.id));
+      await removeStamp(sheetId, selected);
+      itemLinks?.setLink(selected.id, null, pageNumber);
+      setStamps(rows => rows.filter(s => s.id !== selected.id));
       setSelectedId(null); setConfirmDelete(false); setMessage('Stamp deleted.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Delete was not confirmed. Reload stamps.'); }
     finally { setBusy(false); }
+  }
+  function editField(key: keyof PunchItemFields, value: string) {
+    const next = {...fields, [key]: value};
+    setFields(next); setFormError('');
+    onDraftChange(Object.values(next).some(text => text.trim()));
   }
   function adjust(axis: keyof Position, raw: string) {
     if (!draft || raw === '' || draft.attempted || busy) return;
@@ -167,19 +228,29 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
   }
   const width = fitWidth * zoom, height = view ? width * view.height / view.width : 260;
   return <section className="stamp-workspace" aria-label="Drawing stamps">
-    <div className="stamp-toolbar">
-      <button type="button" aria-pressed={!placing} disabled={busy || Boolean(draft?.attempted)} onClick={() => { setPlacing(false); setDraft(null); }}>Navigate</button>
-      <button type="button" aria-pressed={placing} disabled={!editable || busy || Boolean(draft?.attempted)} onClick={() => begin()}>Place stamp</button>
-      <button type="button" disabled={!editable || busy || Boolean(draft?.attempted)} onClick={() => begin({ x_coordinate: .5, y_coordinate: .5 })}>Add stamp at center</button>
-      {sheetId && <button type="button" disabled={busy || loading} onClick={() => { setReload(n => n + 1); setMessage(''); }}>Reload stamps</button>}
+    <div className="viewer-toolbar">
+      {toolbar}
+      <div role="group" aria-label="Drawing tools" className="tool-group">
+        <button type="button" aria-pressed={!placing} disabled={busy || Boolean(draft?.attempted)} onClick={() => cancelDraft(true)}>Pan</button>
+        {placement.canCreate && canWriteStamps && <button ref={placeButton} className="primary" type="button" aria-pressed={placing && mode === 'issue'}
+          disabled={!editable || busy || Boolean(draft?.attempted)} onClick={() => begin('issue')}>Place issue</button>}
+        {sheetId && <details className="menu"><summary>More</summary><div className="menu-panel" onClick={event => {
+          if ((event.target as Element).closest('button:enabled')) event.currentTarget.closest('details')?.removeAttribute('open');
+        }}>
+          {canWriteStamps && <>
+            <button type="button" disabled={!editable || !placement.canCreate || busy || Boolean(draft?.attempted)} onClick={() => begin('issue', {x_coordinate: .5, y_coordinate: .5})}>Place issue at center</button>
+            <button type="button" disabled={!editable || !itemLinks?.items.length || busy || Boolean(draft?.attempted)} onClick={() => begin('existing')}>Link existing item</button>
+            <button type="button" disabled={!editable || busy || Boolean(draft?.attempted)} onClick={() => begin('stamp')}>Place stamp only</button>
+          </>}
+          <button type="button" disabled={busy || loading || Boolean(draft?.attempted)} onClick={() => {if (cancelDraft(true)) setReload(value => value + 1);}}>Reload stamps</button>
+        </div></details>}
+      </div>
     </div>
-    <p className="drawing-note">Scroll over the drawing to zoom. In Navigate mode, hold the mouse button and drag to pan.</p>
-    {temporary && <p className="drawing-note">Demo stamps are temporary overlays, not database records or changes to your PDF. Save stamp keeps an edit only for this session.</p>}
-    {!sheetId && <p>{temporary ? 'Keep this drawing for this session before adding stamps.' : 'Save this drawing before adding stamps.'}</p>}
+    {!sheetId && <p className="muted">{temporary ? 'Choose Keep for this session to enable placement.' : 'Choose Save drawing to enable placement.'}</p>}
     {loading && <p role="status">Loading stamps...</p>}
     {error && <p className="drawing-error" role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
-    {placing && !draft?.attempted && <p>Click or tap the drawing, then save the stamp. You can adjust its position below.</p>}
+    {placing && !draft && <p role="status" className="notice">Click or tap the drawing to drop a pin.</p>}
     <div className="pdf-stage" aria-busy={!view && !renderError}>
       {!view && !renderError && <p role="status">Rendering page...</p>}
       {renderError && <p className="drawing-error" role="alert">{renderError}</p>}
@@ -191,9 +262,9 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
           onClick={e => { if (gesture.current.allowClick()) place(e.clientX, e.clientY); }}>
           <div className="pdf-canvas-host" ref={canvasHost} />
           {view && <div className="stamp-overlay">
-            {stamps.filter(s => s.id !== draft?.original?.id).map((stamp, index) => {
+            {stamps.filter(s => s.id !== draft?.original?.id && s.id !== draft?.id).map((stamp, index) => {
               const point = pointToDisplay(stamp, view);
-              return <button key={stamp.id} type="button" className={`stamp-marker ${selectedId === stamp.id ? 'selected' : ''}`}
+              return <button key={stamp.id} id={'drawing-stamp-' + stamp.id} type="button" className={`stamp-marker ${selectedId === stamp.id ? 'selected' : ''}`}
                 style={{ left: `${point.left}%`, top: `${point.top}%` }} disabled={busy || Boolean(draft?.attempted)}
                 aria-label={`Select ${typeName(stamp.stamp_type_id)} stamp ${index + 1}`} onPointerDown={e => e.stopPropagation()}
                 onClick={e => { e.stopPropagation(); select(stamp); }}><span aria-hidden="true">!</span></button>;
@@ -203,31 +274,57 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
         </div>
       </div>
     </div>
-    <div className="stamp-panel">
-      <h2>Stamps on page {pageNumber} ({stamps.length})</h2>
-      {!loading && !stamps.length && !error && <p>{temporary ? 'No temporary stamps on this page.' : 'No saved stamps on this page.'}</p>}
+    {draft && <aside className="stamp-editor panel" aria-labelledby="stamp-editor-title">
+      <form onSubmit={event => {event.preventDefault(); void save();}}>
+        <h2 id="stamp-editor-title">{draft.original ? 'Edit stamp' : mode === 'issue' ? 'New punch-list issue' : mode === 'existing' ? 'Link existing item' : 'New stamp'}</h2>
+        {mode === 'issue' && !draft.original && <p className="muted">{temporary ? 'The stamp, item, and link stay in this demo session.' : 'The stamp saves to the drawing. The item and link stay until this tab refreshes.'}</p>}
+        <fieldset disabled={busy || Boolean(draft.attempted)} className="stack">
+          {mode === 'issue' && !draft.original && <>
+            <label>Title<input autoFocus required maxLength={150} value={fields.title} onChange={event => editField('title', event.target.value)} /></label>
+            <label>Description<textarea required rows={3} value={fields.description} onChange={event => editField('description', event.target.value)} /></label>
+            <div className="field-pair">
+              <label>Room / location<input maxLength={150} value={fields.roomLocation} onChange={event => editField('roomLocation', event.target.value)} /></label>
+              <label>Category<input maxLength={60} value={fields.category} onChange={event => editField('category', event.target.value)} /></label>
+            </div>
+          </>}
+          {mode === 'existing' && !draft.original && <label>Punch-list item<select autoFocus required value={existingId} onChange={event => {setExistingId(event.target.value); onDraftChange(true);}}>
+            <option value="">Choose an item</option>{itemLinks?.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select></label>}
+          <details className="position-details" open={draft.original || mode !== 'issue' ? true : undefined}><summary>Stamp position</summary>
+            <div className="field-pair">
+              <label>Page X (%)<input type="number" min="0" max="100" step="any" value={Number((draft.x_coordinate * 100).toFixed(4))} onChange={event => adjust('x_coordinate', event.target.value)} /></label>
+              <label>Page Y (%)<input type="number" min="0" max="100" step="any" value={Number((draft.y_coordinate * 100).toFixed(4))} onChange={event => adjust('y_coordinate', event.target.value)} /></label>
+            </div>
+            {types.length > 1 && <label>Stamp type<select value={draft.stamp_type_id} onChange={event => setDraft({...draft, stamp_type_id: event.target.value})}>
+              {types.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label>}
+          </details>
+        </fieldset>
+        {formError && <p className="error" role="alert">{formError}</p>}
+        <div className="actions"><button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : draft.attempted ? 'Retry save' : !draft.original && mode === 'issue' ? 'Save issue' : 'Save stamp'}</button>
+          {!draft.attempted && <button type="button" disabled={busy} onClick={() => {if (cancelDraft()) placeButton.current?.focus();}}>Cancel</button>}
+          {draft.attempted && (draft.original || mode !== 'issue') && <button type="button" disabled={busy} onClick={() => {cancelDraft(); setReload(value => value + 1);}}>Discard draft and reload</button>}
+          {draft.attempted && !draft.original && mode === 'issue' && <button type="button" disabled={busy} onClick={() => {
+            if (!window.confirm('Discard this issue? A stamp that already saved will remain on the drawing.')) return;
+            placement.pending.delete(recoveryKey); setDraft(null); setPlacing(false); setFormError(''); setFields(emptyPunchItemFields); onDraftChange(false); setReload(value => value + 1);
+          }}>Discard and reload</button>}
+        </div>
+      </form>
+    </aside>}
+    <div className="stamp-panel panel">
+      <h2>Stamps on page {pageNumber} <span className="muted">({stamps.length})</span></h2>
+      {!loading && !stamps.length && !error && <p className="muted">No stamps on this page.</p>}
       {!!stamps.length && <ul className="stamp-list">{stamps.map((stamp, index) => <li key={stamp.id}>
         <button type="button" disabled={busy || Boolean(draft?.attempted)} aria-pressed={selectedId === stamp.id} onClick={() => select(stamp)}>
-          {typeName(stamp.stamp_type_id)} {index + 1} — X {(stamp.x_coordinate * 100).toFixed(1)}%, Y {(stamp.y_coordinate * 100).toFixed(1)}%
+          {itemLinks?.items.find(item => item.id === itemLinks.getLink(stamp.id))?.title ?? typeName(stamp.stamp_type_id) + ' ' + (index + 1)}
         </button>
       </li>)}</ul>}
-      {draft && <div className="stamp-editor">
-        <h3>{draft.original ? 'Move or edit stamp' : 'New stamp'}</h3>
-        <fieldset disabled={busy || Boolean(draft.attempted)}>
-          <label>Stamp type<select value={draft.stamp_type_id} onChange={e => setDraft({ ...draft, stamp_type_id: e.target.value })}>{types.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label>
-          <label>Page X (%)<input type="number" min="0" max="100" step="0.1" value={Number((draft.x_coordinate * 100).toFixed(4))} onChange={e => adjust('x_coordinate', e.target.value)} /></label>
-          <label>Page Y (%)<input type="number" min="0" max="100" step="0.1" value={Number((draft.y_coordinate * 100).toFixed(4))} onChange={e => adjust('y_coordinate', e.target.value)} /></label>
-        </fieldset>
-        <p>Positions follow the page's original orientation. Changes are saved only when you select Save stamp.</p>
-        <button type="button" disabled={busy} onClick={() => void save()}>{busy ? 'Saving...' : draft.attempted ? 'Retry save' : 'Save stamp'}</button>
-        <button type="button" disabled={busy} onClick={() => { setDraft(null); setPlacing(false); if (draft.attempted) setReload(n => n + 1); }}>{draft.attempted ? 'Discard draft and reload' : 'Cancel'}</button>
-      </div>}
-      {selected && !draft && <div className="stamp-actions">
-        <p>Selected: {typeName(selected.stamp_type_id)} on page {selected.page_number}</p>
-        {itemLinks && <StampItemLink key={selected.id} stampId={selected.id} links={itemLinks} disabled={busy} readOnly={!canWriteStamps} />}
-        <button type="button" disabled={!editable || busy} onClick={() => { setDraft({ ...selected, original: selected }); setPlacing(true); setConfirmDelete(false); }}>Move / edit stamp</button>
-        <button type="button" disabled={!canWriteStamps || busy} onClick={() => setConfirmDelete(true)}>Delete stamp</button>
-        {confirmDelete && <div role="group" aria-label="Confirm stamp deletion"><p>Delete this stamp?</p><button type="button" disabled={!canWriteStamps || busy} onClick={() => void remove()}>Confirm delete</button><button type="button" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep stamp</button></div>}
+      {selected && !draft && <div className="stamp-actions" id="stamp-selection" tabIndex={-1}>
+        {itemLinks && <StampItemLink key={selected.id} stampId={selected.id} page={pageNumber} links={itemLinks} disabled={busy} readOnly={!canWriteStamps} />}
+        {canWriteStamps && <div className="actions">
+          <button type="button" disabled={!editable || busy} onClick={() => {setMode('stamp'); setFields(emptyPunchItemFields); setFormError(''); setDraft({...selected, original: selected}); setPlacing(true); setConfirmDelete(false);}}>Move / edit stamp</button>
+          <button className="danger" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete stamp</button>
+        </div>}
+        {confirmDelete && <div className="actions" role="group" aria-label="Confirm stamp deletion"><p>Delete this stamp? Its punch-list item will stay.</p><button className="danger" type="button" disabled={!canWriteStamps || busy} onClick={() => void remove()}>Confirm delete</button><button type="button" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep stamp</button></div>}
       </div>}
     </div>
   </section>;
