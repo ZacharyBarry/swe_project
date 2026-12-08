@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Brand } from '../../components/WorkspaceShell';
-import { DEMO_ACCOUNTS, DEMO_PASSWORD, demoRoleLabels, demoSession, type DemoUser } from './demoAuth';
+import { demoDirectory, DEMO_PASSWORD, demoRoleLabels, demoSession, type DemoUser } from './demoAuth';
 
 export function DemoLogin({ signedOut = false }: { signedOut?: boolean } = {}) {
   const [email, setEmail] = useState('');
@@ -28,8 +28,8 @@ export function DemoLogin({ signedOut = false }: { signedOut?: boolean } = {}) {
         <details className="demo-accounts"><summary>Demo accounts</summary>
           <p>Simulated authentication. These are not Supabase users.</p>
           <p>Password for all accounts <code>{DEMO_PASSWORD}</code></p>
-          <ul>{DEMO_ACCOUNTS.map(account => <li key={account.id}><strong>{demoRoleLabels[account.role]}</strong><br />{account.email}</li>)}</ul>
-          <p>Accounts share this tab’s demo projects. Refreshing clears them.</p>
+          <ul>{demoDirectory.list().map(account => <li key={account.id}><strong>{demoRoleLabels[account.role]}</strong><br />{account.email}</li>)}</ul>
+          <p>Accounts share this tab’s demo projects. Refreshing clears projects. Profile changes are saved in this browser.</p>
         </details>
       </section>
     </main>

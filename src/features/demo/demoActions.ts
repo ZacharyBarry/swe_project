@@ -2,7 +2,7 @@ import type { DemoSession } from './demoAuth';
 import { demoActor, requireDemoPermission, type DemoAction } from './demoPermissions';
 import type { createLocalProjectStore } from '../projects/localDemoProjects';
 import type { createLocalDrawingStore } from '../drawings/localDemoDrawings';
-import type { PunchItem, PunchItemFields, PunchItemStatus } from '../punch-list/punchItems';
+import type { Contractor, PunchItem, PunchItemFields, PunchItemStatus } from '../punch-list/punchItems';
 import { addPunchItemAttachment, createPunchItem, isSupportedImage, removePunchItemAttachment, updatePunchItemFields } from '../punch-list/punchItems';
 import { addPunchComment, assignPunchItem, changePunchItemStatus, demoContractors, simulateCompletionApproval } from '../punch-list/punchWorkflow';
 
@@ -13,7 +13,8 @@ export function createDemoProjectRequest(store: ReturnType<typeof createLocalPro
   };
 }
 
-export function createDemoItemActions(session: DemoSession, projectId: string, getItems: () => PunchItem[], setItems: (items: PunchItem[]) => void) {
+export function createDemoItemActions(session: DemoSession, projectId: string, getItems: () => PunchItem[], setItems: (items: PunchItem[]) => void,
+  directory: () => readonly Contractor[] = () => demoContractors(projectId)) {
   function authorize(action: DemoAction, itemId?: string) {
     const user = session.requireUser();
     const item = itemId === undefined ? undefined : getItems().find(entry => entry.id === itemId);
@@ -31,7 +32,7 @@ export function createDemoItemActions(session: DemoSession, projectId: string, g
     },
     removePhoto(id: string, attachmentId: string) { authorize('document-item', id); setItems(removePunchItemAttachment(getItems(), id, attachmentId)); },
     status(id: string, status: PunchItemStatus) { authorize('document-item', id); setItems(changePunchItemStatus(getItems(), id, status)); },
-    assign(id: string, contractorId: string | null) { authorize('assign-item', id); setItems(assignPunchItem(getItems(), id, contractorId, demoContractors(projectId))); },
+    assign(id: string, contractorId: string | null) { authorize('assign-item', id); setItems(assignPunchItem(getItems(), id, contractorId, directory())); },
     comment(id: string, text: string) {
       const author = authorize('document-item', id);
       setItems(addPunchComment(getItems(), id, text, author.id, [author]));

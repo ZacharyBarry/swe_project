@@ -5,8 +5,8 @@ import { PunchItemDetails } from './PunchItemDetails';
 import { StatusLabel } from './StatusLabel';
 import type { PunchWorkflowActions } from './PunchItemWorkflow';
 import type { DrawingLocation, ItemLink } from '../drawings/issuePlacement';
-import { accountName } from '../../components/WorkspaceShell';
-import { DEMO_ACCOUNTS } from '../demo/demoAuth';
+import { accountName } from '../../components/Avatar';
+import { demoDirectory } from '../demo/demoAuth';
 import { allowControl, demoActor, type DemoAccess } from '../demo/demoPermissions';
 import { emptyPunchItemFields, punchItemFilterStatuses, type Contractor, type PunchItem, type PunchItemFields, type PunchItemStatus } from './punchItems';
 
@@ -42,7 +42,7 @@ export function PunchListPage({selectedItemId, onSelectItem, items, filters, onF
   const assignees = new Map(contractors.map(person => [person.id, person.name]));
   if (filters.assignee && filters.assignee !== unassignedFilter && !assignees.has(filters.assignee)) {
     const access = details.demoAccess;
-    const account = access?.user.role === 'owner' && DEMO_ACCOUNTS.find(user => demoActor(user, access.projectId).id === filters.assignee);
+    const account = access?.user.role === 'owner' && demoDirectory.list().find(user => demoActor(user, access.projectId).id === filters.assignee);
     if (account) assignees.set(filters.assignee, accountName(account));
   }
   for (const {assignee} of items) if (assignee) assignees.set(assignee.id, assignee.name);

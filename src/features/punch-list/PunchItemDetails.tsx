@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { PunchItemForm } from './PunchItemForm';
 import { PunchItemWorkflow, type PunchWorkflowActions } from './PunchItemWorkflow';
 import { allowControl, type DemoAccess } from '../demo/demoPermissions';
@@ -81,6 +81,8 @@ export function PunchItemDetails({
   onShowDrawing,
 }: PunchItemDetailsProps) {
   const [editing, setEditing] = useState(false);
+  const [pendingStatus, setPendingStatus] = useState<PunchItemStatus | null>(null);
+  const [statusFeedback, setStatusFeedback] = useState<{text: string; error?: boolean} | null>(null);
   const [imageError, setImageError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const canEdit = allowControl(demoAccess, 'edit-item', item);
@@ -100,6 +102,18 @@ export function PunchItemDetails({
     }
     setImageError('');
     onAttachImage(item.id, file);
+  }
+
+  function saveStatus(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canDocument || pendingStatus === null || pendingStatus === item.status) return;
+    try {
+      onStatusChange(item.id, pendingStatus);
+      setPendingStatus(null);
+      setStatusFeedback({text: 'Status saved.'});
+    } catch (problem) {
+      setStatusFeedback({text: problem instanceof Error ? problem.message : 'Could not save status.', error: true});
+    }
   }
 
   function save(fields: PunchItemFields) {
@@ -138,21 +152,27 @@ export function PunchItemDetails({
               <dd>{item.category || 'Not specified'}</dd>
             </div>
           </dl>
-          <label className="punch-list-detail-status">
-            Status
-            <select
-              disabled={!canDocument}
-              value={item.status}
-              onChange={(event) =>
-                onStatusChange(item.id, event.target.value as PunchItemStatus)
-              }
-            >
-              {item.status === 'Completed' && <option value="Completed" disabled>Completed (approved)</option>}
-              {punchItemStatuses.map((status) => (
-                <option key={status} value={status}>{status}</option>
-              ))}
-            </select>
-          </label>
+          <form className="punch-list-detail-status" onSubmit={saveStatus}>
+            <label>Status
+              <select disabled={!canDocument} value={pendingStatus ?? item.status} onChange={event => {
+                const next = event.target.value as PunchItemStatus;
+                setPendingStatus(next === item.status ? null : next);
+                setStatusFeedback(null);
+              }}>
+                {item.status === 'Completed' && <option value="Completed" disabled>Completed (approved)</option>}
+                {punchItemStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+              </select>
+            </label>
+            {canDocument && <div className="actions">
+              <button type="submit" disabled={pendingStatus === null || pendingStatus === item.status}>Save status</button>
+              {pendingStatus !== null && <button type="button" onClick={() => {
+                setPendingStatus(null);
+                setStatusFeedback(null);
+              }}>Cancel status change</button>}
+            </div>}
+            {statusFeedback && <p role={statusFeedback.error ? 'alert' : 'status'}
+              className={statusFeedback.error ? 'punch-list-error' : 'muted'}>{statusFeedback.text}</p>}
+          </form>
           {canEdit && <button type="button" className="punch-list-edit" onClick={() => setEditing(true)}>
             Edit item
           </button>}

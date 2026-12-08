@@ -1,19 +1,12 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { demoRoleLabels, type DemoUser } from '../features/demo/demoAuth';
 import type { Project } from '../features/projects/ProjectsPage';
+import { accountName, Avatar } from './Avatar';
+import { ProfilePhoto } from '../features/demo/ProfilePhoto';
 import { pages, type Page } from '../navigation';
 
 export function Brand() {
   return <div className="brand-lockup"><img src="/brand/umbc-logo.png" alt="UMBC" /><span>Punch List</span></div>;
-}
-
-export function accountName(user: DemoUser) {
-  return user.name.replace(/^Sample /, '').replace(/ \(demo\)$/, '');
-}
-
-export function Avatar({ user }: { user: DemoUser }) {
-  const initials = accountName(user).split(/[\s/]+/).slice(0, 2).map(word => word[0]).join('');
-  return <span className="profile-avatar" aria-hidden="true">{initials}</span>;
 }
 
 export function WorkspaceShell({ page, project, projects, onSwitchProject, user, onLogout, canExport, children }: {
@@ -21,6 +14,7 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
   user?: DemoUser; onLogout: () => void; canExport?: boolean; children: ReactNode;
 }) {
   const drawer = useRef<HTMLDialogElement>(null);
+  const [editingPhoto, setEditingPhoto] = useState(false);
   const profile = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function dismiss(event: PointerEvent) {
@@ -85,10 +79,18 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
           <summary aria-label={'Account for ' + accountName(user)}><Avatar user={user} /><strong>{accountName(user)}</strong><span aria-hidden="true">⌄</span></summary>
           <div className="menu-panel profile-panel">
             <strong>{accountName(user)}</strong><small>{user.email}</small><small>{demoRoleLabels[user.role]}</small>
+            <button type="button" onClick={() => {
+              profile.current?.removeAttribute('open');
+              setEditingPhoto(true);
+            }}>Change profile photo</button>
             <button type="button" onClick={onLogout}>Log out</button>
           </div>
         </details> : <span className="local-label">Local workspace</span>}
       </header>
+      {user && editingPhoto && <ProfilePhoto user={user} onClose={() => {
+        setEditingPhoto(false);
+        profile.current?.querySelector('summary')?.focus();
+      }} />}
       <main className="workspace-main" id="main" tabIndex={-1}>{children}</main>
     </div>
   </div>;

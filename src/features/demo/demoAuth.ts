@@ -1,8 +1,10 @@
 import { localDemoMode } from './demoMode';
+import { createDemoDirectory } from './demoDirectory';
 
 export type DemoRole = 'owner' | 'architect' | 'contractor';
 export type DemoUser = Readonly<{
   id: string; email: string; name: string; role: DemoRole;
+  avatar?: string;
   contractorKey?: 'doors' | 'electrical' | 'finishes';
 }>;
 
@@ -17,7 +19,7 @@ export const DEMO_ACCOUNTS: readonly DemoUser[] = [
 ];
 export const demoRoleLabels: Record<DemoRole, string> = { owner: 'Admin/Owner', architect: 'Architect/Engineer', contractor: 'Contractor' };
 
-export function createDemoSession(enabled: boolean) {
+export function createDemoSession(enabled: boolean, accounts: () => readonly DemoUser[] = () => DEMO_ACCOUNTS) {
   let user: DemoUser | null = null;
   let revision = 0;
   const listeners = new Set<() => void>();
@@ -28,7 +30,7 @@ export function createDemoSession(enabled: boolean) {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     login(email: string, password: string): DemoUser {
       if (!enabled) throw new Error('Simulated login is available only in local demo mode.');
-      const account = DEMO_ACCOUNTS.find(entry => entry.email === email.trim().toLowerCase());
+      const account = accounts().find(entry => entry.email === email.trim().toLowerCase());
       if (!account || password !== DEMO_PASSWORD) throw new Error('Invalid demo email or password.');
       user = Object.freeze({ ...account });
       notify();
@@ -36,10 +38,17 @@ export function createDemoSession(enabled: boolean) {
     },
     logout() { user = null; notify(); },
     requireUser(): DemoUser {
-      if (!enabled || !user) throw new Error('Log in with a demo account first.');
-      return user;
+      const account = enabled && user ? accounts().find(entry => entry.id === user?.id) : null;
+      if (!account) throw new Error('Log in with a demo account first.');
+      return account;
     },
   };
 }
 export type DemoSession = ReturnType<typeof createDemoSession>;
-export const demoSession = createDemoSession(localDemoMode);
+function profileStorage() {
+  try { return localDemoMode ? window.localStorage : undefined; }
+  catch { return undefined; }
+}
+
+export const demoDirectory = createDemoDirectory(DEMO_ACCOUNTS, profileStorage());
+export const demoSession = createDemoSession(localDemoMode, demoDirectory.list);

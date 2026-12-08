@@ -17,6 +17,8 @@ export type PunchWorkflowActions = {
 export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions: PunchWorkflowActions }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [pendingAssignee, setPendingAssignee] = useState<string | null>(null);
+  const assignee = item.assignee?.id ?? '';
   const [commentText, setCommentText] = useState('');
   function comment(event: FormEvent) {
     event.preventDefault();
@@ -25,9 +27,13 @@ export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions:
       setCommentText(''); setError(''); setMessage('Demo comment added.');
     } catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not add comment.'); }
   }
-  function assign(contractorId: string | null) {
+  function assign(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!actions.canAssign || pendingAssignee === null || pendingAssignee === assignee) return;
+    const contractorId = pendingAssignee || null;
     try {
       actions.onAssign(item.id, contractorId);
+      setPendingAssignee(null);
       setError(''); setMessage(contractorId ? 'Contractor assigned.' : 'Contractor assignment removed.');
     } catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not change the assignment.'); }
   }
@@ -40,14 +46,26 @@ export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions:
   return <div className="punch-workflow">
     <section aria-labelledby="assignment-heading">
       <h3 id="assignment-heading">Assignment</h3>
-      <label>Assigned contractor
-        <select disabled={!actions.canAssign} value={item.assignee?.id ?? ''} onChange={event => assign(event.target.value || null)}>
-          <option value="">Unassigned</option>
-          {item.assignee && !actions.contractors.some(contractor => contractor.id === item.assignee?.id) && <option value={item.assignee.id}>{item.assignee.name} (unavailable)</option>}
-          {actions.contractors.map(contractor => <option key={contractor.id} value={contractor.id}>{contractor.name}</option>)}
-        </select>
-      </label>
-      <p>Assigned to: {item.assignee?.name ?? 'Unassigned'}</p>
+      <form onSubmit={assign}>
+        <label>Assigned contractor
+          <select disabled={!actions.canAssign} value={pendingAssignee ?? assignee} onChange={event => {
+            setPendingAssignee(event.target.value === assignee ? null : event.target.value);
+            setError('');
+            setMessage('');
+          }}>
+            <option value="">Unassigned</option>
+            {item.assignee && !actions.contractors.some(contractor => contractor.id === assignee) && <option value={assignee}>{item.assignee.name} (unavailable)</option>}
+            {actions.contractors.map(contractor => <option key={contractor.id} value={contractor.id}>{contractor.name}</option>)}
+          </select>
+        </label>
+        {actions.canAssign && <div className="actions">
+          <button type="submit" disabled={pendingAssignee === null || pendingAssignee === assignee}>Save assignment</button>
+          {pendingAssignee !== null && <button type="button" onClick={() => {
+            setPendingAssignee(null);
+            setError('');
+          }}>Cancel assignment change</button>}
+        </div>}
+      </form>
     </section>
     <section aria-labelledby="comments-heading">
       <h3 id="comments-heading">Comments ({item.comments?.length ?? 0})</h3>

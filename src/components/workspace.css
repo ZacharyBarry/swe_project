@@ -66,3 +66,14 @@ button.status-bar { width: 100%; display: grid; grid-template-columns: 1fr auto;
   .users-list li { grid-template-columns: auto minmax(0, 1fr); }
   .users-list .user-role, .users-list button { grid-column: 2; justify-self: start; }
 }
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.profile-photo-editor .profile-avatar { width: 84px; height: 84px; font-size: 1.4rem; }
+.users-list .user-actions { justify-content: flex-end; }
+.users-list .user-actions button, .users-list .user-actions summary { font-size: .86rem; }
+@media (max-width: 1120px) {
+  .users-list .managed-user { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .users-list .user-actions { grid-column: 2 / -1; justify-content: flex-start; }
+}
+@media (max-width: 680px) {
+  .users-list .managed-user { grid-template-columns: auto minmax(0, 1fr); }
+}
