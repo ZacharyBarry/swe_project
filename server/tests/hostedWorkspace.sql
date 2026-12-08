@@ -27,6 +27,11 @@ begin
   perform public.bind_workspace_user(designer,'designer@example.com');
   perform public.bind_workspace_user(worker,'worker@example.com');
   perform public.bind_workspace_user(outsider,'outside@example.com');
+  begin
+    perform public.reserve_workspace_upload(outsider,null,photo,'avatar',null,'photo.png','outsider/photo',1024);
+    raise exception 'unapproved account could reserve storage';
+  exception when insufficient_privilege then null;
+  end;
   insert into public.sheets(id,project_id,filename,storage_path,page_count) values(sheet,pid,'drawing.pdf','drawing',2);
   placement := jsonb_build_object('itemId',issue,'stampId',mark,'sheetId',sheet,'typeId','00000000-0000-4000-8000-000000000101',
     'page',2,'x',0.2,'y',0.5,'title','Door stop','description','Move to hinge','roomLocation','B214','category','Doors');

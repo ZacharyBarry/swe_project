@@ -243,8 +243,9 @@ create function public.reserve_workspace_upload(actor uuid, project uuid, upload
 returns void language plpgsql set search_path = '' as $$
 begin
   perform pg_advisory_xact_lock(81202408);
-  if category='avatar' and not exists (select 1 from public.profiles where user_id=actor) then
-    raise exception 'Profile unavailable' using errcode='P0002';
+  if category='avatar' and not exists (select 1 from public.workspace_admins where user_id=actor)
+    and not exists (select 1 from public.project_members where user_id=actor) then
+    raise exception 'Project access is required to upload a profile photo' using errcode='42501';
   end if;
   if (select count(*) from public.workspace_uploads where user_id=actor and state='pending' and created_at>now()-interval '3 hours') >= 3
     or (select coalesce(sum(case when state='pending' then case when kind='drawing' then 10485760 else 2097152 end else bytes end),0) from public.workspace_uploads) + (case when category='drawing' then 10485760 else 2097152 end) > 800000000
@@ -276,6 +277,10 @@ begin
   select avatar_path into previous from public.profiles where user_id=actor for update;
   if not found then raise exception 'Profile unavailable' using errcode='P0002'; end if;
   if upload is not null then
+    if not exists (select 1 from public.workspace_admins where user_id=actor)
+      and not exists (select 1 from public.project_members where user_id=actor) then
+      raise exception 'Project access is required to upload a profile photo' using errcode='42501';
+    end if;
     select * into photo from public.workspace_uploads where id=upload and user_id=actor and kind='avatar' and state='pending' for update;
     if photo.id is null then raise exception 'Photo unavailable' using errcode='P0002'; end if;
     update public.workspace_uploads set state='ready' where id=upload;

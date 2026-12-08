@@ -30,7 +30,7 @@ Keep production credentials scoped to the Production environment. Do not put the
 
 ## Verify and release
 
-- In GitHub, use the **Checks** workflow as the required status check on `main`. It builds, runs the application tests and applies the migrations and policy checks to a fresh PostgreSQL service. The PostgreSQL service uses minimal stand-ins for Supabase-managed schemas. Verify hosted Auth and Storage on the trusted preview independently.
+- The `main` branch requires the `verify` job from the **Checks** workflow. It builds, runs the application tests and applies the migrations and policy checks to a fresh PostgreSQL service. The PostgreSQL service uses minimal stand-ins for Supabase-managed schemas. Verify hosted Auth and Storage on the trusted preview independently.
 - Before merging, open the preview and check `/api/health`, Google login, role-based access, browser refresh, signed upload and reopening of a PDF between 4.5 MB and 10 MB, PDF.js rendering, issue placement and retry, contractor updates, approval and report export. Verify the same items and links in a second signed-in browser.
 - Apply additive production schema changes before merging code that requires them. After merging, check the production deployment's Git SHA in Vercel and complete the same smoke test on the production URL. A subsequent successful push to `main` deploys automatically.
 - Roll back application code by promoting a known-good deployment in Vercel. Maintain compatibility with the deployed schema and back up Postgres and private Storage independently before schema or data changes.
