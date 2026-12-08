@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { listProjectSheets, type Sheet } from '../drawings/projectSheets';
-import { punchItemFilterStatuses, type PunchItem, type PunchItemStatus } from '../punch-list/punchItems';
+import { punchItemFilterStatuses, type PunchItem } from '../punch-list/punchItems';
 import { StatusLabel } from '../punch-list/StatusLabel';
 import { sampleProject } from './sampleProject';
+import type { PunchItemStatusFilter } from '../punch-list/filterPunchItems';
 import type { Project } from './ProjectsPage';
 
-export type ListTarget = {status?: PunchItemStatus; assignee?: string; itemId?: string};
+export type ListTarget = {status?: PunchItemStatusFilter; assignee?: string; itemId?: string};
 
 export function ProjectOverview({ project, items, role, contractorId, canUpload, onList, onDrawing }: {
   project: Project; items: PunchItem[]; role?: 'owner' | 'architect' | 'contractor'; contractorId?: string; canUpload: boolean;
@@ -25,7 +26,7 @@ export function ProjectOverview({ project, items, role, contractorId, canUpload,
   const queue = contractorId
     ? items.filter(item => item.assignee?.id === contractorId && item.status !== 'Completed')
     : review ? items.filter(item => item.status === 'Ready for Review') : items.filter(item => item.status !== 'Completed');
-  const listTarget = contractorId ? {assignee: contractorId} : review ? {status: 'Ready for Review' as const} : {};
+  const listTarget = contractorId ? {assignee: contractorId,status:'Active' as const} : review ? {status: 'Ready for Review' as const} : {};
   const counts = punchItemFilterStatuses.map(status => items.filter(item => item.status === status).length);
   const max = Math.max(items.length, 1);
 
@@ -34,6 +35,8 @@ export function ProjectOverview({ project, items, role, contractorId, canUpload,
       <div>
         {project.id === sampleProject.id && <p className="dashboard-example">Sample project</p>}
         <h1>{project.name}</h1>
+        {project.location && <p>{project.location}</p>}
+        {project.description && <p>{project.description}</p>}
         <p>{items.length} {items.length === 1 ? 'issue' : 'issues'} in this project</p>
       </div>
       {role === 'architect' && drawing
@@ -43,17 +46,17 @@ export function ProjectOverview({ project, items, role, contractorId, canUpload,
           : role !== 'contractor' && (drawing || canUpload) && <button className="primary" onClick={() => onDrawing(drawing)}>
           {drawing ? 'Open drawing' : 'Add a drawing'} <span aria-hidden="true">↗</span></button>}
     </section>
-    <div className="dashboard-grid">
+    <div className={'dashboard-grid'+(contractorId ? ' dashboard-assigned' : '')}>
       <section className="panel dashboard-work" aria-labelledby="dashboard-work-title">
         <div className="section-head"><h2 id="dashboard-work-title">{contractorId ? 'Assigned to me' : review ? 'Ready for review' : 'Active issues'}</h2></div>
-        {queue.length ? <ul className="rows">{queue.slice(0, 5).map(item => <li className="dashboard-issue" key={item.id}>
+        {queue.length ? <ul className="rows">{(contractorId ? [...queue].sort((a,b)=>Number(a.status==='Ready for Review')-Number(b.status==='Ready for Review')) : queue.slice(0,5)).map(item => <li className="dashboard-issue" key={item.id}>
           <div><strong>{item.title}</strong><small>{item.roomLocation || 'Location unspecified'}{review && ' · ' + (item.assignee?.name.replace(/^Sample /, '').replace(/ \(demo\)$/, '') || 'Unassigned')}</small>
           {contractorId && item.status === 'Ready for Review' && <small>Awaiting owner approval</small>}</div>
           <div className="dashboard-issue-action">{!review && <StatusLabel status={item.status} />}
             <button onClick={() => onList({itemId: item.id})}>{review ? 'Review item' : contractorId && item.status !== 'Ready for Review' ? 'Update progress' : 'Open item'}</button></div>
         </li>)}</ul> : <p className="muted">{contractorId ? 'No active issues are assigned to you.' : review ? 'No issues are waiting for review.' : 'There are no active issues.'}</p>}
-        <button type="button" className="text-button dashboard-list-link" onClick={() => onList(queue.length ? listTarget : {})}>
-          {contractorId && queue.length ? 'View assigned items' : review && queue.length ? 'View review queue' : 'Open punch list'} <span aria-hidden="true">→</span>
+        <button type="button" className="text-button dashboard-list-link" onClick={() => onList(contractorId || queue.length ? listTarget : {})}>
+          {contractorId ? 'View all my active items' : review && queue.length ? 'View review queue' : 'Open punch list'} <span aria-hidden="true">→</span>
         </button>
       </section>
       <section className="panel dashboard-chart" aria-labelledby="issue-status-title">

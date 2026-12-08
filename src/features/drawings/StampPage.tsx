@@ -3,13 +3,24 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { pointFromClient, pointToDisplay, type Viewport, type Position } from './stampCoordinates';
 import { apiStampClient, type StampClient, type Draft, type Stamp, type StampType } from './stampApi';
 import { emptyPunchItemFields, normalizePunchItemFields, validatePunchItemFields, type PunchItemFields } from '../punch-list/punchItems';
-import { savePlacedIssue, type PlacementSession } from './issuePlacement';
+import { savePlacedIssue, type DraftPhoto, type PlacementSession } from './issuePlacement';
 import { DrawingGesture } from './drawingGesture';
 import { StampItemLink } from './StampItemLink';
 import type { StampItemLinks } from './stampItemLinks';
 import { zoomFromWheel, scrollToZoomAnchor, type ZoomAnchor } from './wheelZoom';
 
-export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange, stampClient = apiStampClient, temporary = false, itemLinks, canWriteStamps = true, toolbar, placement, focusStampId, initialPlacement, onDraftChange }: {
+function DraftPhotoPreview({file}:{file:File}) {
+  const [url,setUrl]=useState('');
+  useEffect(()=>{
+    const preview=URL.createObjectURL(file);
+    setUrl(preview);
+    return ()=>URL.revokeObjectURL(preview);
+  },[file]);
+  return url ? <img src={url} width="80" alt={file.name} /> : null;
+}
+
+export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange, stampClient = apiStampClient, temporary = false, itemLinks, canWriteStamps = true, toolbar, placement, focusStampId, initialPlacement, onDraftChange, awaitSheet }: {
+  awaitSheet?: () => Promise<{id:string}>;
   pdf: PDFDocumentProxy; pageNumber: number; sheetId: string | null; zoom: number;
   onZoomChange: (zoom: number) => void; disabled: boolean; onBusyChange: (busy: boolean) => void;
   stampClient?: StampClient; temporary?: boolean;
@@ -25,20 +36,23 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
   const [fitWidth, setFitWidth] = useState(600), [renderError, setRenderError] = useState('');
   const [stamps, setStamps] = useState<Stamp[]>([]), [types, setTypes] = useState<StampType[]>([]);
   const [typeId, setTypeId] = useState(''), [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null), [placing, setPlacing] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null), [placing, setPlacing] = useState(Boolean(awaitSheet && canWriteStamps && placement.canCreate));
   const [loading, setLoading] = useState(Boolean(sheetId)), [requestBusy, setBusy] = useState(false);
   const busy = requestBusy || disabled;
   const [error, setError] = useState(''), [message, setMessage] = useState('');
   const [reload, setReload] = useState(0), [confirmDelete, setConfirmDelete] = useState(false);
   const [mode, setMode] = useState<'issue' | 'existing' | 'stamp'>('issue');
   const [fields, setFields] = useState<PunchItemFields>(emptyPunchItemFields);
+  const [assignee,setAssignee]=useState('');
+  const [comment,setComment]=useState('');
+  const [photos,setPhotos]=useState<DraftPhoto[]>([]);
   const [existingId, setExistingId] = useState('');
   const [formError, setFormError] = useState('');
   const placeButton = useRef<HTMLButtonElement>(null);
   const saving = useRef(false);
   const recoveryKey = sheetId + ':' + pageNumber;
   const selected = stamps.find(stamp => stamp.id === selectedId);
-  const editable = Boolean(canWriteStamps && sheetId && view && !loading && types.length);
+  const editable = Boolean(canWriteStamps && (sheetId || awaitSheet) && view && (!loading || !sheetId) && (types.length || awaitSheet));
   const typeName = (id: string) => types.find(type => type.id === id)?.name ?? 'Issue';
   useEffect(() => { onBusyChange(requestBusy); return () => onBusyChange(false); }, [requestBusy, onBusyChange]);
   useEffect(() => {
@@ -114,17 +128,17 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
   }, [pdf, pageNumber]);
   useEffect(() => {
     const controller = new AbortController();
-    setStamps([]); setSelectedId(null); setDraft(null); setPlacing(false); setError(''); setConfirmDelete(false);
+    setError(''); setConfirmDelete(false);
     if (!sheetId) { setLoading(false); return () => controller.abort(); }
     setLoading(true);
     Promise.all([loadStamps(sheetId, pageNumber, controller.signal), loadTypes(controller.signal)])
       .then(([rows, catalog]) => {
         if (controller.signal.aborted) return;
-        setStamps(rows); setTypes(catalog); setTypeId(catalog[0]?.id ?? '');
+        setStamps(previous => saving.current ? [...rows,...previous.filter(stamp=>!rows.some(row=>row.id===stamp.id))] : rows); setTypes(catalog); setTypeId(catalog[0]?.id ?? '');
         if (focusStampId && rows.some(stamp => stamp.id === focusStampId)) setSelectedId(focusStampId);
-        if (initialPlacement && canWriteStamps && placement.canCreate && catalog.length) setPlacing(true);
+        if (initialPlacement && !saving.current && canWriteStamps && placement.canCreate && catalog.length) setPlacing(true);
         const pending = placement.pending.get(recoveryKey);
-        if (pending && canWriteStamps && placement.canCreate) {
+        if (pending && !saving.current && canWriteStamps && placement.canCreate) {
           setFields(pending.fields);
           setMode('issue'); setPlacing(true);
           setDraft({...pending.draft, attempted: true});
@@ -149,8 +163,10 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
   }
   function cancelDraft(ask = false) {
     if (draft?.attempted && !draft.original && mode === 'issue') return false;
-    if (ask && Object.values(fields).some(value => value.trim()) && !window.confirm('Discard the unsaved issue details?')) return false;
+    if (ask && (photos.length || comment.trim() || assignee || Object.values(fields).some(value => value.trim())) && !window.confirm('Discard the unsaved issue details?')) return false;
     setDraft(null); setPlacing(false); setFormError(''); setFields(emptyPunchItemFields);
+    photos.forEach(photo=>void placement.discardPhoto?.(photo.id).catch(()=>{}));
+    setPhotos([]);setComment('');setAssignee('');
     onDraftChange(false);
     return true;
   }
@@ -165,31 +181,52 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
     if (point) setDraft(current => current ? { ...current, ...point } : { id: crypto.randomUUID(), stamp_type_id: typeId, ...point });
   }
   async function save() {
-    if (!canWriteStamps || !sheetId || !draft || busy || saving.current) return;
+    if (!canWriteStamps || (!sheetId && !awaitSheet) || !draft || busy || saving.current) return;
     const createsItem = !draft.original && mode === 'issue';
     const cleanFields = normalizePunchItemFields(fields);
     const problem = createsItem ? validatePunchItemFields(cleanFields) : mode === 'existing' && !draft.original && !existingId ? 'Choose an item to link.' : null;
     if (problem) { setFormError(problem); return; }
     if (createsItem && !placement.canCreate) return;
     saving.current = true;
-    setBusy(true); onDraftChange(true); setFormError(''); setMessage(''); setDraft({ ...draft, attempted: true });
+    setBusy(true); onDraftChange(true); setFormError(''); setMessage('');
     try {
+      if (!sheetId) setMessage('Waiting for drawing to finish uploading…');
+      const savedSheet = sheetId ?? (await awaitSheet!()).id;
+      setMessage('');
       let saved: Stamp;
       if (createsItem) {
-        const pending = placement.pending.get(recoveryKey) ?? {draft, fields: cleanFields, itemId: crypto.randomUUID()};
-        placement.pending.set(recoveryKey, pending);
-        saved = await savePlacedIssue(pending, sheetId, pageNumber, saveStamp, placement.commit, placement.atomic);
-        placement.pending.delete(recoveryKey);
+        const savedKey = savedSheet + ':' + pageNumber;
+        let pending=placement.pending.get(savedKey);
+        if (!pending) {
+          if (photos.length) setMessage('Uploading issue photos…');
+          for (const photo of photos) {
+            try { await placement.stagePhoto?.(draft.id,photo); }
+            catch(problem) { throw new Error(photo.file.name + ': ' + (problem instanceof Error ? problem.message : 'Upload failed.')); }
+          }
+          pending={
+            draft: {...draft,stamp_type_id:draft.stamp_type_id || (await loadTypes(new AbortController().signal))[0]?.id || ''},
+            fields:cleanFields,itemId:draft.id,
+            initial:placement.atomic ? {assignee:assignee || undefined,comment:comment.trim(),commentId:draft.id,photos:photos.map(photo=>photo.id)} : undefined,
+          };
+        }
+        if (!pending.draft.stamp_type_id) throw new Error('No stamp types are available.');
+        setMessage('');
+        setDraft({...pending.draft,attempted:true});
+        placement.pending.set(savedKey, pending);
+        saved = await savePlacedIssue(pending, savedSheet, pageNumber, saveStamp, placement.commit, placement.atomic);
+        placement.pending.delete(savedKey);
       } else {
-        saved = await saveStamp(sheetId, pageNumber, draft);
+        saved = await saveStamp(savedSheet, pageNumber, draft);
         if (!draft.original && mode === 'existing') await itemLinks?.setLink(saved.id, existingId, pageNumber);
       }
       setStamps(rows => [...rows.filter(stamp => stamp.id !== saved.id), saved].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)));
       setSelectedId(saved.id); setDraft(null); setPlacing(false); setFields(emptyPunchItemFields);
+      setPhotos([]);setComment('');setAssignee('');
       onDraftChange(false);
       setMessage(createsItem ? 'Issue added to the punch list.' : 'Stamp saved.');
       requestAnimationFrame(() => document.getElementById('stamp-selection')?.focus({preventScroll: true}));
     } catch (error) {
+      setMessage('');
       setFormError(error instanceof Error ? error.message : 'Save was not confirmed. Try again.');
     } finally {
       saving.current = false;
@@ -241,14 +278,14 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
         }}>
           {canWriteStamps && <>
             <button type="button" disabled={!editable || !placement.canCreate || busy || Boolean(draft?.attempted)} onClick={() => begin('issue', {x_coordinate: .5, y_coordinate: .5})}>Place issue at center</button>
-            <button type="button" disabled={!editable || !itemLinks?.items.length || busy || Boolean(draft?.attempted)} onClick={() => begin('existing')}>Link existing item</button>
-            <button type="button" disabled={!editable || busy || Boolean(draft?.attempted)} onClick={() => begin('stamp')}>Place stamp only</button>
+            <button type="button" disabled={!sheetId || !editable || !itemLinks?.items.length || busy || Boolean(draft?.attempted)} onClick={() => begin('existing')}>Link existing item</button>
+            <button type="button" disabled={!editable || busy || Boolean(draft?.attempted)} onClick={() => { if (sheetId) begin('stamp'); }}>Place stamp only</button>
           </>}
           <button type="button" disabled={busy || loading || Boolean(draft?.attempted)} onClick={() => {if (cancelDraft(true)) setReload(value => value + 1);}}>Reload stamps</button>
         </div></details>}
       </div>
     </div>
-    {!sheetId && <p className="muted">{temporary ? 'Choose Keep for this session to enable placement.' : 'Choose Save drawing to enable placement.'}</p>}
+    {!sheetId && !awaitSheet && <p className="muted">{temporary ? 'Choose Keep for this session to enable placement.' : 'Choose Save drawing to enable placement.'}</p>}
     {loading && <p role="status">Loading stamps...</p>}
     {error && <p className="drawing-error" role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
@@ -285,9 +322,31 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
             <label>Title<input autoFocus required maxLength={150} value={fields.title} onChange={event => editField('title', event.target.value)} /></label>
             <label>Description<textarea required rows={3} value={fields.description} onChange={event => editField('description', event.target.value)} /></label>
             <div className="field-pair">
-              <label>Room / location<input maxLength={150} value={fields.roomLocation} onChange={event => editField('roomLocation', event.target.value)} /></label>
-              <label>Category<input maxLength={60} value={fields.category} onChange={event => editField('category', event.target.value)} /></label>
+              <label>Room / location<input list="drawing-ticket-rooms" maxLength={150} value={fields.roomLocation} onChange={event => editField('roomLocation', event.target.value)} /></label>
+              <label>Category<input list="drawing-ticket-categories" maxLength={60} value={fields.category} onChange={event => editField('category', event.target.value)} /></label>
             </div>
+            <datalist id="drawing-ticket-rooms">{[...new Set(placement.items?.map(item=>item.roomLocation).filter(Boolean))].map(room=><option key={room} value={room} />)}</datalist>
+            <datalist id="drawing-ticket-categories">{[...new Set(placement.items?.map(item=>item.category).filter(Boolean))].map(category=><option key={category} value={category} />)}</datalist>
+            {placement.stagePhoto && <>
+              <label>Assigned contractor<select value={assignee} onChange={event=>{setAssignee(event.target.value);onDraftChange(true);}}>
+                <option value="">Unassigned</option>{placement.contractors?.map(person=><option key={person.id} value={person.id}>{person.name}</option>)}
+              </select></label>
+              <label>Initial comment<textarea rows={3} maxLength={5000} value={comment}
+                onChange={event=>{setComment(event.target.value);onDraftChange(true);}} /></label>
+              <label>Photos<input type="file" accept="image/jpeg,image/png" multiple onChange={event=>{
+                const selected=Array.from(event.target.files ?? []);
+                event.target.value='';
+                if (selected.some(file=> !['image/jpeg','image/png'].includes(file.type) || !file.size || file.size>2*1024*1024)) {
+                  setFormError('Choose JPEG or PNG photos up to 2 MB each.'); return;
+                }
+                setFormError('');setPhotos(previous=>[...previous,...selected.map(file=>({file,id:crypto.randomUUID()}))]);onDraftChange(true);
+              }} /></label>
+              {photos.map(photo=><div key={photo.id} className="actions"><DraftPhotoPreview file={photo.file} />
+                <button type="button" onClick={()=>{
+                  setPhotos(previous=>previous.filter(entry=>entry.id!==photo.id));
+                  void placement.discardPhoto?.(photo.id).catch(()=>{});
+                }}>Remove {photo.file.name}</button></div>)}
+            </>}
           </>}
           {mode === 'existing' && !draft.original && <label>Punch-list item<select autoFocus required value={existingId} onChange={event => {setExistingId(event.target.value); onDraftChange(true);}}>
             <option value="">Choose an item</option>{itemLinks?.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
@@ -307,7 +366,9 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
           {draft.attempted && (draft.original || mode !== 'issue') && <button type="button" disabled={busy} onClick={() => {cancelDraft(); setReload(value => value + 1);}}>Discard draft and reload</button>}
           {draft.attempted && !draft.original && mode === 'issue' && <button type="button" disabled={busy} onClick={() => {
             if (!window.confirm('Discard this issue? A stamp that already saved will remain on the drawing.')) return;
-            placement.pending.delete(recoveryKey); setDraft(null); setPlacing(false); setFormError(''); setFields(emptyPunchItemFields); onDraftChange(false); setReload(value => value + 1);
+            placement.pending.delete(recoveryKey);
+            photos.forEach(photo=>void placement.discardPhoto?.(photo.id).catch(()=>{}));
+            setPhotos([]);setComment('');setAssignee('');setDraft(null); setPlacing(false); setFormError(''); setFields(emptyPunchItemFields); onDraftChange(false); setReload(value => value + 1);
           }}>Discard and reload</button>}
         </div>
       </form>

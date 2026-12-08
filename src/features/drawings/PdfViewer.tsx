@@ -12,7 +12,8 @@ import type { StampItemLinks } from './stampItemLinks';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange, stampClient, temporary = false, itemLinks, canWriteStamps = true, placement, target, onDraftChange, maySwitch }: {
+export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange, stampClient, temporary = false, itemLinks, canWriteStamps = true, placement, target, onDraftChange, maySwitch, awaitSheet }: {
+  awaitSheet?: () => Promise<{id:string}>;
   file: File; sheetId?: string | null; disabled?: boolean; onBusyChange: (busy: boolean) => void; stampClient?: StampClient; temporary?: boolean;
   itemLinks?: StampItemLinks; canWriteStamps?: boolean; placement: PlacementSession; target?: DrawingLocation;
   onDraftChange: (dirty: boolean) => void; maySwitch: () => boolean;
@@ -75,7 +76,7 @@ export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange
     {error ? <p className="error" role="alert">{error}</p> : pdf ?
       <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom}
         disabled={disabled} onBusyChange={setBusy} stampClient={stampClient} temporary={temporary} itemLinks={itemLinks} canWriteStamps={canWriteStamps}
-        toolbar={tools} placement={placement} focusStampId={target?.page === pageNumber ? target.stampId : undefined} initialPlacement={target?.page === pageNumber && target.placeIssue} onDraftChange={onDraftChange} />
+        toolbar={tools} placement={placement} awaitSheet={awaitSheet} focusStampId={target?.page === pageNumber ? target.stampId : undefined} initialPlacement={target?.page === pageNumber && target.placeIssue} onDraftChange={onDraftChange} />
       : <p role="status">Opening PDF…</p>}
   </div>;
 }

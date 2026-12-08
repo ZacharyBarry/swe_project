@@ -1,21 +1,76 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { demoRoleLabels, type DemoUser } from '../features/demo/demoAuth';
 import type { Project } from '../features/projects/ProjectsPage';
 import { accountName, Avatar } from './Avatar';
 import { ProfilePhoto } from '../features/demo/ProfilePhoto';
 import { pages, type Page } from '../navigation';
 
-export function Brand() {
-  return <div className="brand-lockup"><img src="/brand/umbc-logo.png" alt="UMBC" /><span>Punch List</span></div>;
+import { api, auth } from '../hostedApi';
+
+export function Brand({home,onClick}:{home?:string;onClick?:()=>void} = {}) {
+  const content=<><img src="/brand/umbc-logo.png" alt="UMBC" /><span>Punch List</span></>;
+  return home ? <a className="brand-lockup" href={home} aria-label="Punch List home" onClick={onClick}>{content}</a> :
+    <div className="brand-lockup">{content}</div>;
 }
 
-export function WorkspaceShell({ page, project, projects, onSwitchProject, user, onLogout, onChangeAvatar, canExport, children }: {
-  page: Page; project?: Project; projects: Project[]; onSwitchProject: (project: Project) => void;
-  user?: DemoUser; onLogout: () => void; onChangeAvatar?: (image?:string)=>Promise<void>; canExport?: boolean; children: ReactNode;
+export function WorkspaceShell({ page, project, projects, onSwitchProject, user, onLogout, onChangeAvatar, canExport, children, homeProject }: {
+  homeProject?:Project; page: Page; project?: Project; projects: Project[]; onSwitchProject: (project: Project) => void;
+  user?: DemoUser & {tourVersion?:number}; onLogout: () => void; onChangeAvatar?: (image?:string)=>Promise<void>; canExport?: boolean; children: ReactNode;
 }) {
   const drawer = useRef<HTMLDialogElement>(null);
   const [editingPhoto, setEditingPhoto] = useState(false);
   const profile = useRef<HTMLDetailsElement>(null);
+  const passwordDialog=useRef<HTMLDialogElement>(null);
+  const [passwordMessage,setPasswordMessage]=useState('');
+  const [passwordError,setPasswordError]=useState('');
+  const [passwordBusy,setPasswordBusy]=useState(false);
+  const walkthrough=useRef<HTMLDialogElement>(null);
+  const [step,setStep]=useState(-1);
+  const tourKey=user ? 'umbc-punch-list:walkthrough-v1:'+user.id : '';
+  const steps=user?.role==='owner' ? [
+    'Use Dashboard to see issues that need final approval.',
+    'Open Users to create or grant access to a worker.',
+    'Upload a PDF in Drawings and select Place issue to mark the sheet.',
+    'Open a submitted ticket and use Approve completion after review.',
+  ] : user?.role==='architect' ? [
+    'Open Drawings and choose a saved sheet.',
+    'Select Place issue to mark a location and write the ticket.',
+    'Open a ticket in Punch List to assign a contractor.',
+    'Use Dashboard to find issues for review, or Reports to export the project.',
+  ] : [
+    'Open Dashboard to find your work in Assigned to me.',
+    'Open an issue and select Show on drawing when a pin is linked.',
+    'Add a comment or photo to document your work.',
+    'Update progress and submit the issue for owner review.',
+  ];
+  useEffect(()=>{
+    if (tourKey && project && !user?.tourVersion && !localStorage.getItem(tourKey)) {
+      setStep(-1);walkthrough.current?.showModal();
+    }
+  },[tourKey,project?.id]);
+  function closeWalkthrough() {
+    if (tourKey) localStorage.setItem(tourKey,'seen');
+    if (onChangeAvatar && auth) void api('/api/me/walkthrough','POST').catch(()=>{});
+    walkthrough.current?.close();
+    profile.current?.querySelector('summary')?.focus();
+  }
+  async function changePassword(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!auth || passwordBusy) return;
+    const form=event.currentTarget;
+    const data=new FormData(form);
+    const next=String(data.get('next') ?? '');
+    setPasswordError('');
+    if (next!==data.get('confirm')) { setPasswordError('New passwords must match.'); return; }
+    if (new TextEncoder().encode(next).length>72) { setPasswordError('Use a password of at most 72 bytes.'); return; }
+    setPasswordBusy(true);
+    try {
+      const {error}=await auth.auth.updateUser({current_password:String(data.get('current') ?? ''),password:next});
+      if (error) throw error;
+      form.reset(); setPasswordMessage('Password updated.');
+    } catch(problem) { setPasswordError(problem instanceof Error ? problem.message : 'Could not change password.'); }
+    finally { setPasswordBusy(false); }
+  }
   useEffect(() => {
     function dismiss(event: PointerEvent) {
       if (event.target instanceof Node && !profile.current?.contains(event.target)) profile.current?.removeAttribute('open');
@@ -40,7 +95,10 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
         <span aria-hidden="true">{icons[id]}</span>{labels[id]}</a>;
     }
     return <>
-      <Brand />
+      <Brand home={project || homeProject ? '#overview' : '#projects'} onClick={() => {
+        drawer.current?.close();
+        if (!project && homeProject) onSwitchProject(homeProject);
+      }} />
       <nav aria-label="Workspace">
         {projects.length > 0 && <label className="project-switch">Project
           <select aria-label="Project" value={project?.id ?? ''} onChange={event => {
@@ -83,6 +141,13 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
               profile.current?.removeAttribute('open');
               setEditingPhoto(true);
             }}>Change profile photo</button>
+            <button type="button" onClick={()=>{
+              profile.current?.removeAttribute('open');setStep(0);walkthrough.current?.showModal();
+            }}>Start walkthrough</button>
+            {onChangeAvatar && auth && <button type="button" onClick={() => {
+              profile.current?.removeAttribute('open');
+              setPasswordMessage(''); setPasswordError(''); passwordDialog.current?.showModal();
+            }}>Change password</button>}
             <button type="button" onClick={onLogout}>Log out</button>
           </div>
         </details> : <span className="local-label">Local workspace</span>}
@@ -91,6 +156,31 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
         setEditingPhoto(false);
         profile.current?.querySelector('summary')?.focus();
       }} />}
+      <dialog ref={walkthrough} aria-labelledby="walkthrough-title" onCancel={event=>{event.preventDefault();closeWalkthrough();}}>
+        <h2 id="walkthrough-title">Project walkthrough</h2>
+        <p aria-live="polite">{step<0 ? 'Take a short tour of the tools for your project role.' : steps[step]}</p>
+        <div className="actions">
+          {step>0 && <button type="button" onClick={()=>setStep(step-1)}>Back</button>}
+          <button type="button" className="primary" onClick={()=>step===steps.length-1 ? closeWalkthrough() : setStep(step+1)}>
+            {step<0 ? 'Start walkthrough' : step===steps.length-1 ? 'Done' : 'Next'}
+          </button>
+          <button type="button" onClick={closeWalkthrough}>{step<0 ? 'Skip' : 'Exit'}</button>
+        </div>
+      </dialog>
+      <dialog ref={passwordDialog} aria-labelledby="change-password-title" onClose={()=>{
+        passwordDialog.current?.querySelector('form')?.reset();
+        profile.current?.querySelector('summary')?.focus();
+      }}>
+        <h2 id="change-password-title">Change password</h2>
+        {passwordMessage ? <p role="status">{passwordMessage}</p> : <form className="stack" onSubmit={changePassword}>
+          <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
+          <label>New password<input name="next" type="password" autoComplete="new-password" required minLength={12} /></label>
+          <label>Confirm new password<input name="confirm" type="password" autoComplete="new-password" required minLength={12} /></label>
+          {passwordError && <p role="alert" className="error">{passwordError}</p>}
+          <button className="primary" disabled={passwordBusy}>{passwordBusy ? 'Saving…' : 'Save password'}</button>
+        </form>}
+        <button type="button" disabled={passwordBusy} onClick={()=>passwordDialog.current?.close()}>{passwordMessage ? 'Done' : 'Cancel'}</button>
+      </dialog>
       <main className="workspace-main" id="main" tabIndex={-1}>{children}</main>
     </div>
   </div>;

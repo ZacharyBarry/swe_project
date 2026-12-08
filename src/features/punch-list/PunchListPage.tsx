@@ -71,6 +71,7 @@ export function PunchListPage({selectedItemId, onSelectItem, items, filters, onF
     <dialog ref={dialog} aria-labelledby="add-item-heading" onCancel={event => {event.preventDefault(); closeAdd();}}>
       <h2 id="add-item-heading">Add item</h2>
       {adding && <PunchItemForm idPrefix="new-item" initialValues={emptyPunchItemFields} submitLabel="Add item" autoFocus
+        roomSuggestions={filterValues(items,'roomLocation')} categorySuggestions={filterValues(items,'category')}
         onSave={async fields => {await onAddItem(fields); closeAdd();}} onCancel={closeAdd} />}
     </dialog>
     <div className={'item-layout' + (selected ? ' item-selected' : '')}>
@@ -81,7 +82,7 @@ export function PunchListPage({selectedItemId, onSelectItem, items, filters, onF
         </div>
         <div id="item-filters" className={'filter-grid' + (showFilters ? ' filter-open' : '')}>
           <label>Status<select value={filters.status} onChange={event => setFilter('status', event.target.value as ItemFilters['status'])}>
-            <option>All</option>{punchItemFilterStatuses.map(status => <option key={status}>{status}</option>)}
+            <option>All</option><option value="Active">Active issues</option>{punchItemFilterStatuses.map(status => <option key={status}>{status}</option>)}
           </select></label>
           <label>Assignee<select value={filters.assignee} onChange={event => setFilter('assignee', event.target.value)}>
             <option value="">All assignees</option><option value={unassignedFilter}>Unassigned</option>

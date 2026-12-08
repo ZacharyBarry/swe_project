@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { Brand, WorkspaceShell } from './components/WorkspaceShell';
 import { ProjectWorkspace } from './App';
 import { ProjectsPage, projectRequest, type Project } from './features/projects/ProjectsPage';
-import { api, auth, downloadFile, uploadFile, type HostedProfile, type HostedState } from './hostedApi';
+import { api, auth, downloadFile, uploadFile, type HostedProfile, type HostedState, type ProjectAccess } from './hostedApi';
 import type { PendingIssue } from './features/drawings/issuePlacement';
 
 export function HostedApp() {
@@ -103,6 +103,7 @@ export function HostedApp() {
           <label>Password<input type="password" autoComplete="current-password" value={password}
             onChange={event=>setPassword(event.target.value)} required disabled={signingIn} /></label>
           <button className="primary" disabled={signingIn}>{signingIn ? 'Signing in…' : 'Sign in'}</button>
+          <details><summary>Forgot password?</summary><p>Contact your workspace administrator through your usual team channel to verify your identity and arrange a password reset.</p></details>
         </form>}
         {session && error && <div className="actions"><button onClick={() => location.reload()}>Retry</button><button onClick={logout}>Log out</button></div>}
       </section>
@@ -110,7 +111,8 @@ export function HostedApp() {
   </>;
 
   const user={...profile,role:selected?.role ?? 'contractor' as const};
-  if (!selected) return <WorkspaceShell page="projects" projects={projects} onSwitchProject={open} user={user} onLogout={logout} onChangeAvatar={changeAvatar}>
+  const homeProject=projects.find(project=>project.id===sessionStorage.getItem('punch-list:project:'+identity));
+  if (!selected) return <WorkspaceShell page="projects" homeProject={homeProject} projects={projects} onSwitchProject={open} user={user} onLogout={logout} onChangeAvatar={changeAvatar}>
     {error && <p role="alert" className="error">{error}</p>}
     {!projects.length && !profile.canCreate && <p className="notice">Access pending. Ask a project owner to approve {profile.email}.</p>}
     <ProjectsPage projects={projects} setProjects={setProjects} canManage={profile.canCreate} hosted onOpen={open} />
@@ -158,8 +160,9 @@ function HostedProject({project,projects,user,pending,logout,open,home,changeAva
         return result;
       },
       createAccount: async data => {
-        await api(path+'/accounts','POST',data);
+        const result=await api<ProjectAccess>(path+'/accounts','POST',data);
         try { await reload(); } catch { setError('Account created. Reload the project to refresh the Users list.'); }
+        return result;
       },
       loadPhoto,
       refresh:reload, error,

@@ -17,7 +17,7 @@ export const DEMO_ACCOUNTS: readonly DemoUser[] = [
   { id: 'demo-electrical', email: 'electrical@demo.test', name: 'Sample Electrical Contractor (demo)', role: 'contractor', contractorKey: 'electrical' },
   { id: 'demo-finishes', email: 'finishes@demo.test', name: 'Sample Finishes Contractor (demo)', role: 'contractor', contractorKey: 'finishes' },
 ];
-export const demoRoleLabels: Record<DemoRole, string> = { owner: 'Admin/Owner', architect: 'Architect/Engineer', contractor: 'Contractor' };
+export const demoRoleLabels: Record<DemoRole, string> = { owner: 'Admin/Owner', architect: 'Architect/Engineer', contractor: 'Contractor/Subcontractor' };
 
 export function createDemoSession(enabled: boolean, accounts: () => readonly DemoUser[] = () => DEMO_ACCOUNTS) {
   let user: DemoUser | null = null;

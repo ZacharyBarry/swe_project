@@ -23,10 +23,12 @@ export type PunchItemAttachment = {
 
 export type Contractor = { id: string; name: string };
 export type WorkflowUser = { id: string; name: string };
-export type PunchComment = { id: string; text: string; author: WorkflowUser; createdAt: string; simulated?: boolean };
+export type CommentRevision = {version:number;body:string;actor_name:string;occurred_at:string;operation:string;reason?:string};
+export type PunchComment = { id: string; text: string; author: WorkflowUser; createdAt: string; simulated?: boolean; parentId?:string; version?:number; removed?:boolean; changedBy?:string };
 export type CompletionApproval = { approvedBy: WorkflowUser; approvedAt: string; simulated: boolean };
 
 export type PunchItem = PunchItemFields & {
+  drawingReferences?: {filename:string;page:number}[];
   version?: number;
   id: string;
   status: PunchItemStatus;

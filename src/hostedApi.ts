@@ -27,14 +27,18 @@ export async function api<T = void>(path: string, method = 'GET', data?: object)
   return response.status===204 ? undefined as T : response.json();
 }
 
-export async function uploadFile<T = void>(kind: 'drawing' | 'attachment' | 'avatar', file: File, context: {projectId?: string;itemId?: string;version?: number} = {}): Promise<T> {
+export async function uploadFile<T = void>(kind: 'drawing' | 'attachment' | 'avatar', file: File, context: {projectId?: string;itemId?: string;version?: number;draftId?:string;requestId?:string} = {}, onStage?: (stage: string) => void): Promise<T> {
   if (!auth) throw new Error('File storage is unavailable.');
-  const upload=await api<{id:string;path:string;token:string;bucket:string}>('/api/uploads','POST',{
+  onStage?.('Preparing upload…');
+  const upload=await api<{id:string;path:string;token:string;bucket:string;ready?:boolean}>('/api/uploads','POST',{
     kind, filename:file.name, bytes:file.size, mime:file.type || (kind==='drawing' ? 'application/pdf' : ''), ...context,
   });
+  if (upload.ready) return {id:upload.id} as T;
+  onStage?.('Uploading drawing…');
   const {error}=await auth.storage.from(upload.bucket).uploadToSignedUrl(upload.path,upload.token,file,
     {contentType:file.type || 'application/pdf',upsert:false});
-  if (error) throw new Error(error.message);
+  if (error && (!context.draftId || !/already exists|duplicate/i.test(error.message))) throw new Error(error.message);
+  onStage?.('Checking PDF…');
   return api<T>('/api/uploads/'+upload.id+'/finish','POST',{version:context.version});
 }
 
@@ -46,6 +50,8 @@ export async function downloadFile(path: string, filename: string) {
   return new File([blob],filename,{type:blob.type});
 }
 
-export type HostedProfile = {id:string;email:string;name:string;avatar?:string;canCreate:boolean};
+export type ProjectAccess = {email:string;role:DemoUser['role'];pending?:boolean;existing?:boolean;self?:boolean;needsGrant?:boolean};
+
+export type HostedProfile = {id:string;email:string;name:string;avatar?:string;canCreate:boolean;tourVersion?:number};
 export type HostedMember = Omit<DemoUser,'id'> & {id:string|null};
 export type HostedState = {role:DemoUser['role']; members:HostedMember[]; items:PunchItem[]; links:Record<string,ItemLink>};

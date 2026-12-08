@@ -77,22 +77,36 @@ export function createHostedApp(getDb = backendSupabase) {
     const client = db(res), who = actor(res);
     const {error} = await client.rpc('bind_workspace_user',{actor:who.id,address:who.email});
     if (error) throw error;
-    const profile = unwrap(await client.from('profiles').select('name,avatar_path').eq('user_id',who.id).single());
+    const profile = unwrap(await client.from('profiles').select('name,avatar_path,walkthrough_version').eq('user_id',who.id).single());
     const admin = unwrap(await client.from('workspace_admins').select('user_id').eq('user_id',who.id));
-    res.json({...who,name:profile.name,canCreate:admin.length>0,avatar:profile.avatar_path ? await signedRead(client,'workspace-media',profile.avatar_path) : undefined});
+    res.json({...who,name:profile.name,tourVersion:profile.walkthrough_version,canCreate:admin.length>0,avatar:profile.avatar_path ? await signedRead(client,'workspace-media',profile.avatar_path) : undefined});
+  });
+  app.post('/api/me/walkthrough', async (_req,res) => {
+    const {error}=await db(res).from('profiles').update({walkthrough_version:1}).eq('user_id',actor(res).id);
+    if (error) throw error;
+    res.status(204).end();
   });
   app.patch('/api/me', async (req,res) => {
     const {error}=await db(res).from('profiles').update({name:name(req.body?.name)}).eq('user_id',actor(res).id);
     if (error) throw error;
     res.status(204).end();
   });
+  function projectFields(body:Record<string,unknown> = {}) {
+    const title=typeof body.name==='string' ? body.name.trim() : '';
+    if (!title || title.length>150) throw new HttpError(400,'Enter a project name of 1 to 150 characters.');
+    if ((typeof body.description==='string' && body.description.length>2000) ||
+        (typeof body.location==='string' && body.location.length>150)) throw new HttpError(400,'Shorten the project description or location.');
+    return {name:title,description:typeof body.description==='string' ? body.description.trim() : undefined,
+      location:typeof body.location==='string' ? body.location.trim() : undefined};
+  }
+
   app.get('/api/projects', async (_req,res) => {
     const projects = await rows((from,to) => db(res).from('project_members')
-      .select('role,projects(id,name)').eq('user_id',actor(res).id).order('project_id').range(from,to));
+      .select('role,projects(id,name,description,location)').eq('user_id',actor(res).id).order('project_id').range(from,to));
     res.json(projects.map(row => ({...row.projects,role:row.role})));
   });
-  app.post('/api/projects', async (req,res) => res.status(201).json(await write(db(res),actor(res),null,'create-project',{name:name(req.body?.name)})));
-  app.patch('/api/projects/:project', async (req,res) => res.json(await write(db(res),actor(res),project(req),'rename-project',{name:name(req.body?.name)})));
+  app.post('/api/projects', async (req,res) => res.status(201).json(await write(db(res),actor(res),null,'create-project',projectFields(req.body))));
+  app.patch('/api/projects/:project', async (req,res) => res.json(await write(db(res),actor(res),project(req),'rename-project',projectFields(req.body))));
   app.delete('/api/projects/:project', async (req,res) => {
     await write(db(res),actor(res),project(req),'delete-project',{});
     res.status(204).end();
@@ -104,7 +118,7 @@ export function createHostedApp(getDb = backendSupabase) {
     const [items, memberships, links, comments, files] = await Promise.all([
       rows((from,to) => client.from('punch_items').select('*').eq('project_id',pid).order('id').range(from,to)),
       rows((from,to) => client.from('project_members').select('user_id,email,role,display_name,profiles(name,avatar_path)').eq('project_id',pid).order('email').range(from,to)),
-      rows((from,to) => client.from('stamp_links').select('stamp_id,item_id,stamps!inner(sheet_id,page_number,sheets!inner(project_id))')
+      rows((from,to) => client.from('stamp_links').select('stamp_id,item_id,stamps!inner(sheet_id,page_number,sheets!inner(project_id,filename,sheet_number))')
         .eq('stamps.sheets.project_id',pid).order('stamp_id').range(from,to)),
       rows((from,to) => client.from('issue_comments').select('*,punch_items!inner(project_id)').eq('punch_items.project_id',pid).order('created_at').order('id').range(from,to)),
       rows((from,to) => client.from('issue_files').select('id,item_id,filename,punch_items!inner(project_id)').eq('punch_items.project_id',pid).order('id').range(from,to)),
@@ -122,12 +136,13 @@ export function createHostedApp(getDb = backendSupabase) {
         status:item.status,approval:item.approval,assignee:item.assignee_id ? {id:item.assignee_id,name:roster.get(item.assignee_id) ?? 'Contractor'} : null,
         comments:comments.filter(comment => comment.item_id===item.id).map(comment => ({
           id:comment.id,author:{id:comment.author_id,name:comment.author_name},text:comment.body,createdAt:comment.created_at,simulated:false,
+          parentId:comment.parent_id,version:comment.version,removed:comment.removed,changedBy:comment.changed_by,
         })),
         attachments:files.filter(file => file.item_id===item.id).map(file => ({id:file.id,filename:file.filename})),
       })),
       links:Object.fromEntries(links.map(link => {
-        const stamp=link.stamps as unknown as {sheet_id:string;page_number:number};
-        return [link.stamp_id,{stampId:link.stamp_id,itemId:link.item_id,sheetId:stamp.sheet_id,page:stamp.page_number}];
+        const stamp=link.stamps as unknown as {sheet_id:string;page_number:number;sheets:{filename:string;sheet_number:number}};
+        return [link.stamp_id,{stampId:link.stamp_id,itemId:link.item_id,sheetId:stamp.sheet_id,page:stamp.page_number,filename:'Sheet '+stamp.sheets.sheet_number+' · '+stamp.sheets.filename}];
       })),
     });
   });
@@ -151,23 +166,55 @@ export function createHostedApp(getDb = backendSupabase) {
       throw result.error;
     }
     try {
-      await write(client,who,pid,'grant',{email:address,role});
+      const access = await write(client,who,pid,'grant',{email:address,role,verifiedUserId:result.data.user?.id});
+      res.status(201).json({...access,email:address});
     } catch {
-      throw new HttpError(409,'The account was created. Use Grant access to finish adding it to this project.');
+      res.status(202).json({email:address,role,needsGrant:true});
     }
-    res.status(201).json({email:address});
   });
 
   app.post('/api/projects/:project/actions/:action', async (req,res) => {
     const action=req.params.action;
-    if (!['create','edit','assign','status','comment','approve','place','link','grant','remove','rename-member','remove-file'].includes(action)) {
+    if (!['create','edit','assign','status','comment','edit-comment','remove-comment','approve','place','link','grant','change-role','remove','rename-member','remove-file'].includes(action)) {
       throw new HttpError(404,'Action unavailable.');
     }
     const data=req.body ?? {};
-    if (action==='grant' && (typeof data.email!=='string' || data.email.length>254 ||
+    if (['grant','change-role'].includes(action) && (typeof data.email!=='string' || data.email.length>254 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim()) || !roles.includes(data.role))) throw new HttpError(400,'Enter an email and project role.');
     if (action==='rename-member') data.name=name(data.name);
-    res.json(await write(db(res),actor(res),project(req),action,data));
+    const payload = action==='grant' ? {email:data.email,role:data.role} : data;
+    res.json(await write(db(res),actor(res),project(req),action,payload));
+  });
+
+  app.get('/api/projects/:project/items/:item/activity', async (req,res) => {
+    const client=db(res), pid=project(req), item=id(req.params.item);
+    await member(client,actor(res),pid);
+    unwrap(await client.from('punch_items').select('id').eq('project_id',pid).eq('id',item).maybeSingle());
+    const events=await rows((from,to)=>client.from('item_activity')
+      .select('id,actor_id,occurred_at,kind,previous_value,next_value').eq('item_id',item).order('id',{ascending:false}).range(from,to));
+    const ids=[...new Set(events.flatMap(event=>[event.actor_id,...(event.kind==='assignment' ? [event.previous_value,event.next_value] : [])])
+      .filter((value):value is string=>typeof value==='string'))];
+    const names=new Map<string,string>();
+    for(let offset=0;offset<ids.length;offset+=100) {
+      const profiles=unwrap(await client.from('profiles').select('user_id,name').in('user_id',ids.slice(offset,offset+100)));
+      for(const profile of profiles) names.set(profile.user_id,profile.name);
+    }
+    const assignee=(value:string|null)=>value ? names.get(value) ?? 'Former member' : 'Unassigned';
+    res.json(events.map(event=>({id:event.id,kind:event.kind,at:event.occurred_at,who:names.get(event.actor_id),
+      from:event.kind==='assignment' ? assignee(event.previous_value) : event.kind==='status' ? event.previous_value : null,
+      to:event.kind==='assignment' ? assignee(event.next_value) : event.kind==='status' ? event.next_value :
+        event.kind==='approval' ? (event.next_value ? 'Approved' : 'Approval cleared') : 'Imported state'})));
+  });
+
+  app.get('/api/projects/:project/items/:item/comments/:comment/history', async (req,res) => {
+    const client=db(res), pid=project(req);
+    await member(client,actor(res),pid,['owner']);
+    const item=id(req.params.item), comment=id(req.params.comment);
+    unwrap(await client.from('punch_items').select('id').eq('project_id',pid).eq('id',item).maybeSingle());
+    unwrap(await client.from('issue_comments').select('id').eq('item_id',item).eq('id',comment).maybeSingle());
+    res.json(await rows((from,to)=>client.from('comment_revisions')
+      .select('version,body,actor_name,occurred_at,operation,reason').eq('comment_id',comment)
+      .order('version').range(from,to)));
   });
 
   app.get('/api/sheets', async (req,res) => {
@@ -175,6 +222,11 @@ export function createHostedApp(getDb = backendSupabase) {
     await member(db(res),actor(res),pid);
     res.json(await rows((from,to) => db(res).from('sheets').select('id,filename,created_at').eq('project_id',pid).order('created_at',{ascending:false}).order('id').range(from,to)));
   });
+  app.delete('/api/sheets/:sheetId', async (req,res) => {
+    await write(db(res),actor(res),project(req),'delete-sheet',{sheetId:id(req.params.sheetId)});
+    res.status(204).end();
+  });
+
   app.get('/api/sheets/:sheetId/file', async (req,res) => {
     const pid=project(req);
     await member(db(res),actor(res),pid);

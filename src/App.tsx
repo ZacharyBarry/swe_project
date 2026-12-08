@@ -5,7 +5,7 @@ import { localDemoMode } from './features/projects/localDemoProjects';
 import { ProjectOverview, type ListTarget } from './features/projects/ProjectOverview';
 import { sampleProject, seedExample } from './features/projects/sampleProject';
 import { HostedUsers } from './features/projects/HostedUsers';
-import { api, downloadFile, uploadFile, type HostedMember, type HostedState } from './hostedApi';
+import { api, downloadFile, uploadFile, type HostedMember, type HostedState, type ProjectAccess } from './hostedApi';
 import type { Stamp } from './features/drawings/stampApi';
 import { ProjectUsers } from './features/projects/ProjectUsers';
 import { DemoLogin } from './features/demo/DemoLogin';
@@ -105,7 +105,7 @@ export function App() {
 
 type HostedWorkspace = {
   user:DemoUser; members:HostedMember[]; changeAvatar:(image?:string)=>Promise<void>;
-  createAccount:(data:object)=>Promise<void>;
+  createAccount:(data:object)=>Promise<ProjectAccess>;
   command:<T>(operation:string,data:object)=>Promise<T>; refresh:()=>Promise<void>;
   loadPhoto:(id:string,filename:string)=>Promise<File>; error:string;
 };
@@ -186,9 +186,11 @@ export function ProjectWorkspace({ project, accounts, projects, onSwitchProject,
   }
 
   const placement: PlacementSession = {
-    pending, links, canCreate,
-    atomic: hosted ? (draft, sheetId, page, itemId, fields) => hosted.command<Stamp>('place',{
-      ...fields, itemId, sheetId, page, stampId:draft.id, typeId:draft.stamp_type_id, x:draft.x_coordinate, y:draft.y_coordinate,
+    pending, links, canCreate,items,contractors,
+    stagePhoto:hosted ? (draftId,photo)=>uploadFile('attachment',photo.file,{projectId:project.id,draftId,requestId:photo.id}) : undefined,
+    discardPhoto:hosted ? photoId=>api('/api/uploads/'+photoId+'/draft','DELETE') : undefined,
+    atomic: hosted ? (draft, sheetId, page, itemId, fields, initial) => hosted.command<Stamp>('place',{
+      ...fields, itemId, sheetId, page, initial, stampId:draft.id, typeId:draft.stamp_type_id, x:draft.x_coordinate, y:draft.y_coordinate,
     }) : undefined,
     changed: hosted?.refresh,
     remember(id, link) {
@@ -224,7 +226,7 @@ export function ProjectWorkspace({ project, accounts, projects, onSwitchProject,
           setDrawingTarget(sheet ? {sheetId: sheet.id, page: 1, placeIssue} : undefined);
           window.location.hash = 'drawings';
         }} />}
-      {page === 'users' && (hosted && user?.role==='owner' ? <HostedUsers members={hosted.members} items={items} command={hosted.command} createAccount={hosted.createAccount} /> : demoUser?.role === 'owner' ? <ProjectUsers projectId={project.id} items={items} accounts={accounts} onAssign={actions.assign}
+      {page === 'users' && (hosted && user?.role==='owner' ? <HostedUsers projectName={project.name} members={hosted.members} items={items} command={hosted.command} createAccount={hosted.createAccount} /> : demoUser?.role === 'owner' ? <ProjectUsers projectId={project.id} items={items} accounts={accounts} onAssign={actions.assign}
         onAssigned={assignee => openList({assignee})} /> : <section className="panel"><h1>Users</h1><p>Access requires a demo owner account.</p><a href="#overview">Back to dashboard</a></section>)}
       {page === 'drawings' && <DrawingsPage projectId={project.id} demoAccess={access} items={items} placement={placement}
         target={drawingTarget} onDraftChange={setDraftWarning} onViewLinkedItem={id => {
@@ -233,9 +235,15 @@ export function ProjectWorkspace({ project, accounts, projects, onSwitchProject,
       {page === 'reports' && (canExport
         ? <><h1>Reports</h1><ReportPage project={project} items={items} loadItems={hosted ? async () => {
           const snapshot = await api<HostedState>('/api/projects/'+project.id+'/workspace?report=1');
-          return snapshot.items.map(item => ({...item, attachments:item.attachments.map(file => ({...file,
-            load: () => downloadFile('/api/projects/'+project.id+'/photos/'+file.id,file.filename ?? 'Photo'),
-          }))}));
+          return snapshot.items.map(item => ({
+            ...item,
+            drawingReferences:[...new Map(Object.values(snapshot.links)
+              .filter(link=>link.itemId===item.id)
+              .map(link=>[link.sheetId+':'+link.page,{filename:link.filename ?? 'Saved drawing',page:link.page}])).values()],
+            attachments:item.attachments.map(file => ({...file,
+              load: () => downloadFile('/api/projects/'+project.id+'/photos/'+file.id,file.filename ?? 'Photo'),
+            })),
+          }));
         } : undefined} beforeGenerate={demoUser ? () => requireDemoPermission(demoSession.requireUser(), 'export-report', project.id) : undefined} /></>
         : <section className="panel"><h1>Reports</h1><p>Report export is unavailable for contractors.</p><a href="#punch-list">Back to Punch List</a></section>)}
       {page === 'punch-list' && <PunchListPage selectedItemId={selectedItemId} onSelectItem={setSelectedItemId}
@@ -244,7 +252,12 @@ export function ProjectWorkspace({ project, accounts, projects, onSwitchProject,
         workflow={approver && user ? {
           contractors, activeAuthor: hosted ? user : demoActor(user, project.id), approver,
           onAssign: hosted ? (id, assignee) => hostedChange('assign',id,{assignee}) : actions.assign,
-          onComment: hosted ? (id, text) => hostedChange('comment',id,{text}) : actions.comment,
+          onComment: hosted ? (id,text,commentId,parentId) => hostedChange('comment',id,{text,commentId,parentId}) : actions.comment,
+          changeComment:hosted ? (id,comment,text,reason)=>hostedChange(text===null ? 'remove-comment' : 'edit-comment',id,
+            {commentId:comment.id,commentVersion:comment.version,text,reason}) : undefined,
+          moderation:Boolean(hosted && user.role==='owner'),
+          loadActivity:hosted ? id=>api('/api/projects/'+project.id+'/items/'+id+'/activity') : undefined,
+          loadHistory:hosted && user.role==='owner' ? (id,commentId)=>api('/api/projects/'+project.id+'/items/'+id+'/comments/'+commentId+'/history') : undefined,
           onApprove: hosted ? id => hostedChange('approve',id) : actions.approve,
           simulated: !hosted,
           canAssign: allowControl(access, 'assign-item'),

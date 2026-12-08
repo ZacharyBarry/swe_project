@@ -28,6 +28,10 @@ Import `ZacharyBarry/swe_project`. Select the repository root, Vite, Node 24.x a
 
 Keep production credentials scoped to the Production environment. Do not put the secret key in GitHub, logs, or a `VITE_*` variable. A deployment will pick up changed environment variables after redeploying.
 
+## Account access rollout
+
+Apply `202612080002_project_access.sql` and `202612080003_item_activity.sql` in order before deploying the release code. The code reads the new project, profile, sheet and discussion columns during normal use. Take and verify a database and private-file backup before the hosted rollout. The first migration fixes account provisioning. It isolates the confirmed-email lookup in a function available to the server service role. Account creation does not send email. Share the sign-in URL and initial password privately. A signed-in user can change their own password from the profile menu. For forgotten passwords, direct the person to the designated workspace administrator through the team's established channel. Verify the person's identity before resetting the password through the Supabase Auth admin controls and share replacement credentials privately.
+
 ## Verify and release
 
 - The `main` branch requires the `verify` job from the **Checks** workflow. It builds, runs the application tests and applies the migrations and policy checks to a fresh PostgreSQL service. The PostgreSQL service uses minimal stand-ins for Supabase-managed schemas. Verify hosted Auth and Storage on the trusted preview independently.

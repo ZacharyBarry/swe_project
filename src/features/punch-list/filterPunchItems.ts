@@ -1,6 +1,6 @@
 import type { PunchItem, PunchItemStatus } from './punchItems';
 
-export type PunchItemStatusFilter = 'All' | PunchItemStatus;
+export type PunchItemStatusFilter = 'All' | 'Active' | PunchItemStatus;
 export type ItemFilters = { status: PunchItemStatusFilter; search: string; category: string; roomLocation: string; assignee: string };
 export const emptyFilters: ItemFilters = {status: 'All', search: '', category: '', roomLocation: '', assignee: ''};
 export const unassignedFilter = 'unassigned';
@@ -15,7 +15,7 @@ export function filterPunchItems(
 ): PunchItem[] {
   const query = search.trim().toLocaleLowerCase();
   return items.filter(item =>
-    (status === 'All' || item.status === status) &&
+    (status === 'All' || (status === 'Active' ? item.status !== 'Completed' : item.status === status)) &&
     (!category || item.category === category) &&
     (!roomLocation || item.roomLocation === roomLocation) &&
     (!assignee || (item.assignee?.id ?? unassignedFilter) === assignee) &&

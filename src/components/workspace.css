@@ -77,3 +77,8 @@ button.status-bar { width: 100%; display: grid; grid-template-columns: 1fr auto;
 @media (max-width: 680px) {
   .users-list .managed-user { grid-template-columns: auto minmax(0, 1fr); }
 }
+.project-access-form { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 1fr) auto; align-items:end; gap:.75rem; }
+.project-access-form input, .project-access-form select, .project-access-form button { min-height:44px; }
+@media (max-width:640px) { .project-access-form { grid-template-columns:1fr; } }
+.dashboard-grid.dashboard-assigned { grid-template-columns:1fr; }
+a.brand-lockup { text-decoration:none; color:inherit; }

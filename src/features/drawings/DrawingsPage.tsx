@@ -10,7 +10,7 @@ import type { DrawingLocation, PlacementSession } from './issuePlacement';
 import type { PunchItem } from '../punch-list/punchItems';
 import './drawings.css';
 import { checkResponse, listProjectSheets, type Sheet } from './projectSheets';
-import { downloadFile, hostedMode, uploadFile } from '../../hostedApi';
+import { api, downloadFile, hostedMode, uploadFile } from '../../hostedApi';
 import { sampleDrawingUrl } from '../projects/sampleProject';
 
 
@@ -27,6 +27,9 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
   const [sheetId, setSheetId] = useState<string | null>(null);
   const [stampBusy, setStampBusy] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [uploadStage,setUploadStage]=useState('');
+  const upload=useRef<Promise<Sheet> | undefined>(undefined);
+  const awaitSheet=() => upload.current ?? Promise.reject(new Error('Retry the drawing upload first.'));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -59,20 +62,44 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
     const selected = event.target.files?.[0];
     event.target.value = '';
     if (!selected || !maySwitch()) return;
+    if (!selected.name.toLowerCase().endsWith('.pdf') || !selected.size || selected.size > 10 * 1024 * 1024) { setError('Choose a nonempty PDF of 10 MB or smaller.'); return; }
     reportDraft(false);
-    if (!selected.name.toLowerCase().endsWith('.pdf')) { setError('Choose a PDF file.'); return; }
     setError(''); setMessage(''); setSheetId(null);
     setFile(selected); setSelection((n) => n + 1);
+    if (hostedMode && !demo) startUpload(selected);
+  }
+
+  function startUpload(selected:File) {
+    if (!selected.size || selected.size > 10 * 1024 * 1024) {
+      upload.current=undefined;
+      setError('Choose a nonempty PDF of 10 MB or smaller.');
+      return;
+    }
+    setError('');
+    const started=performance.now();
+    const request=uploadFile<Sheet>('drawing',selected,{projectId},setUploadStage);
+    upload.current=request;
+    void request.then(sheet => {
+      setSheets(previous => [sheet,...previous.filter(row=>row.id!==sheet.id)]);
+      setSheetId(sheet.id);
+      setMessage('Drawing saved.');
+    }, problem => {
+      upload.current=undefined;
+      setError(problem instanceof Error ? problem.message : 'Could not save drawing.');
+    }).finally(()=>{
+      performance.measure('Drawing upload total',{start:started,end:performance.now()});
+      setUploadStage('');
+    });
   }
 
   async function saveFile() {
     if (!file) return;
+    if (hostedMode && !demo) { startUpload(file); return; }
     if (!file.size || file.size > 10 * 1024 * 1024) { setError('Choose a nonempty PDF of 10 MB or smaller.'); return; }
     setBusy(true); setError(''); setMessage('');
     try {
       let sheet: Sheet;
       if (demo) sheet = await demo.save(file);
-      else if (hostedMode) sheet = await uploadFile<Sheet>('drawing',file,{projectId});
       else {
         const response = await checkResponse(await fetch(`/api/sheets?projectId=${projectId}&filename=${encodeURIComponent(file.name)}`, {
           method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file,
@@ -82,6 +109,21 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
       setSheets((previous) => [sheet, ...previous]);
       setSheetId(sheet.id); setMessage(demo ? 'Drawing kept for this session only. You can now add temporary stamps.' : 'Drawing saved. You can reopen it from Saved drawings after refreshing.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save drawing.'); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteSheet() {
+    if (!sheetId || !canUpload || busy || !maySwitch()) return;
+    const selected=sheets.find(sheet=>sheet.id===sheetId);
+    if (!selected || !window.confirm('Delete '+selected.filename+' and its pins? Linked punch-list items will remain.')) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      await api('/api/sheets/'+sheetId+'?projectId='+projectId,'DELETE');
+      setSheets(rows=>rows.filter(row=>row.id!==sheetId));
+      setFile(null);setSheetId(null);reportDraft(false);
+      setMessage('Drawing deleted. Linked punch-list items were kept.');
+      await placement.changed?.();
+    } catch(problem) { setError(problem instanceof Error ? problem.message : 'Could not delete drawing.'); }
     finally { setBusy(false); }
   }
 
@@ -114,7 +156,7 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
     <div className="section-head"><h1>Drawings</h1></div>
     <div className="drawing-picker panel">
       <label>{demo ? 'Project drawings · Demo' : 'Saved drawings'}
-        <select value={sheetId ?? ''} disabled={busy || stampBusy || loading} onChange={event => {
+        <select value={sheetId ?? ''} disabled={busy || Boolean(uploadStage) || stampBusy || loading} onChange={event => {
           const sheet = sheets.find(entry => entry.id === event.target.value);
           if (sheet && maySwitch()) void openSheet(sheet);
         }}><option value="" disabled>{loading ? 'Loading drawings…' : sheets.length ? 'Choose a drawing' : 'No drawings yet'}</option>
@@ -123,16 +165,19 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
       </label>
       <div className="actions">
         <a className="button" href={sampleDrawingUrl} download>Download sample PDF</a>
+        {canUpload && hostedMode && !demo && sheetId && <button type="button" className="danger"
+          disabled={busy || stampBusy} onClick={()=>void deleteSheet()}>Delete drawing</button>}
         {canUpload && <>
-        <label className="button upload-button">Open PDF<input id="drawing-file" type="file" accept=".pdf,application/pdf" onChange={chooseFile} disabled={busy || stampBusy || loading} /></label>
-        {file && !sheetId && <button className="primary" type="button" onClick={saveFile} disabled={busy || stampBusy}>{demo ? 'Keep for this session' : 'Save drawing'}</button>}
+        <label className="button upload-button">{hostedMode && !demo ? 'Upload drawing' : 'Open PDF'}<input id="drawing-file" type="file" accept=".pdf,application/pdf" onChange={chooseFile} disabled={busy || Boolean(uploadStage) || stampBusy || loading} /></label>
+        {file && !sheetId && !uploadStage && <button className="primary" type="button" onClick={saveFile} disabled={busy}>{demo ? 'Keep for this session' : hostedMode ? 'Retry drawing upload' : 'Save drawing'}</button>}
         </>}
       </div>
     </div>
     {busy && <p role="status">Opening or saving drawing…</p>}
+    {uploadStage && <p className="notice" role="status">{file?.name} · {uploadStage}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {message && <p className="muted" role="status">{message}</p>}
-    {file ? <PdfViewer key={selection} file={file} sheetId={sheetId} disabled={busy} onBusyChange={setStampBusy}
+    {file ? <PdfViewer key={selection} file={file} sheetId={sheetId} awaitSheet={hostedMode && !demo && !sheetId ? awaitSheet : undefined} disabled={busy} onBusyChange={setStampBusy}
       stampClient={demo?.stamps} temporary={Boolean(demo)} itemLinks={itemLinks} canWriteStamps={canWriteStamps}
       placement={placement} target={target?.sheetId === sheetId && activeTarget.current === target ? target : undefined} onDraftChange={reportDraft} maySwitch={maySwitch} />
       : !busy && <div className="panel drawing-empty"><h2>Choose a drawing</h2><p className="muted">{canUpload ? 'Open a saved drawing or choose a PDF up to 10 MB.' : 'Saved project drawings appear in the picker.'}</p></div>}

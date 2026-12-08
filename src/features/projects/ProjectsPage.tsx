@@ -5,12 +5,12 @@ import { createDemoProjectRequest } from '../demo/demoActions';
 import { apiFetch } from '../../hostedApi';
 import type { DemoRole } from '../demo/demoAuth';
 const demoProjectRequest = createDemoProjectRequest(localProjects, demoSession);
-export type Project = { id: string; name: string; role?: DemoRole };
-export async function projectRequest(path = '', method = 'GET', name?: string) {
+export type Project = { id: string; name: string; description?:string;location?:string;role?: DemoRole };
+export async function projectRequest(path = '', method = 'GET', name?: string, metadata?:{description:string;location:string}) {
   if (localDemoMode) return demoProjectRequest(path, method, name);
   const response = await apiFetch('/api/projects' + path, {
     method, headers: { 'Content-Type': 'application/json' },
-    body: name === undefined ? undefined : JSON.stringify({ name }),
+    body: name === undefined ? undefined : JSON.stringify({ name,...metadata }),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
@@ -23,6 +23,8 @@ export function ProjectsPage({ onOpen, canManage = true, projects, setProjects, 
 }) {
   const [editing, setEditing] = useState<Project | null>(null);
   const [name, setName] = useState('');
+  const [description,setDescription]=useState('');
+  const [location,setLocation]=useState('');
   const [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const [message, setMessage] = useState('');
@@ -34,14 +36,14 @@ export function ProjectsPage({ onOpen, canManage = true, projects, setProjects, 
     catch (error) { setError((error as Error).message); }
     finally { setLoading(false); }
   }
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { if (hosted) setLoading(false); else void load(); }, [hosted]);
   async function save(event: FormEvent) {
     event.preventDefault();
     if (editing ? (hosted ? editing.role !== 'owner' : !canManage) : !canManage) return;
     if (!name.trim()) { setError('Enter a project name.'); return; }
     setBusy(true); setError(''); setMessage('');
     try {
-      const project: Project = await projectRequest(editing ? '/' + editing.id : '', editing ? 'PATCH' : 'POST', name.trim());
+      const project: Project = await projectRequest(editing ? '/' + editing.id : '', editing ? 'PATCH' : 'POST', name.trim(),hosted ? {description,location} : undefined);
       setProjects(items => editing ? items.map(item => item.id === project.id ? project : item) : [...items, project]);
       setMessage(editing ? 'Project updated.' : 'Project created.'); setEditing(null); setName(''); dialog.current?.close();
     } catch (error) { setError((error as Error).message); }
@@ -60,7 +62,7 @@ export function ProjectsPage({ onOpen, canManage = true, projects, setProjects, 
     finally { setBusy(false); }
   }
   function show(project: Project | null) {
-    setEditing(project); setName(project?.name ?? ''); setError('');
+    setEditing(project); setName(project?.name ?? ''); setDescription(project?.description ?? ''); setLocation(project?.location ?? ''); setError('');
     dialog.current?.showModal();
   }
 
@@ -69,7 +71,11 @@ export function ProjectsPage({ onOpen, canManage = true, projects, setProjects, 
     {(canManage || hosted) && <dialog ref={dialog} aria-labelledby="project-dialog-title" onCancel={event => {if (busy) event.preventDefault();}}>
       <h2 id="project-dialog-title">{editing ? 'Rename project' : 'New project'}</h2>
       <form className="stack" onSubmit={save}>
-        <label>Project name<input id="project-name-input" value={name} onChange={event => setName(event.target.value)} autoFocus maxLength={100} required disabled={busy} /></label>
+        <label>Project name<input id="project-name-input" value={name} onChange={event => setName(event.target.value)} autoFocus maxLength={hosted ? 150 : 100} required disabled={busy} /></label>
+        {hosted && <>
+          <label>Location<input value={location} maxLength={150} disabled={busy} onChange={event=>setLocation(event.target.value)} /></label>
+          <label>Description<textarea value={description} maxLength={2000} disabled={busy} onChange={event=>setDescription(event.target.value)} /></label>
+        </>}
         {error && <p role="alert" className="error">{error}</p>}
         <div className="actions"><button className="primary" disabled={busy}>{editing ? 'Save name' : 'Create project'}</button>
         <button type="button" disabled={busy} onClick={() => {dialog.current?.close(); setError('');}}>Cancel</button></div>

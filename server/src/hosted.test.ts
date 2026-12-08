@@ -14,7 +14,7 @@ test('hosted API requires a confirmed email account and enforces project and rep
       assert.equal(data.email,'teammate@example.com');
       assert.equal(data.email_confirm,true);
       accountCreates++;
-      return {error:null};
+      return {data:{user:{id:userId}},error:null};
     }},getUser:async (token:string) => ({data:{user:token!=='invalid' ? {
       id:userId,email,email_confirmed_at:token==='unconfirmed' ? undefined : '2026-12-08',
       identities:[{provider:token==='social' ? 'google' : 'email'}],
@@ -59,6 +59,6 @@ test('hosted API requires a confirmed email account and enforces project and rep
     role='owner';
     assert.equal((await create()).status,201);
     assert.equal(accountCreates,1);
-    assert.deepEqual(granted,{email:'teammate@example.com',role:'architect'});
+    assert.deepEqual(granted,{email:'teammate@example.com',role:'architect',verifiedUserId:userId});
   } finally { server.close(); }
 });

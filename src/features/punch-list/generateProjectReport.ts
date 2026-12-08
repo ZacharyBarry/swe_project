@@ -108,6 +108,7 @@ export async function generateProjectReport(
     text(`Status: ${item.status}`);
     text(`Room / location: ${item.roomLocation || 'Not specified'}`);
     text(`Category: ${item.category || 'Not specified'}`);
+    for (const reference of item.drawingReferences ?? []) text(`Drawing: ${reference.filename} · Page ${reference.page}`);
     text(`Assigned contractor: ${item.assignee?.name ?? 'Unassigned'}`);
     if (item.approval) {
       text(`Completion approval: ${item.approval.simulated ? 'SIMULATED DEMO APPROVAL' : 'Approved'}`, 10, bold);
@@ -124,6 +125,10 @@ export async function generateProjectReport(
       for (const comment of item.comments) {
         ensure(42);
         text(`${comment.author.name} | ${comment.createdAt}${comment.simulated ? ' | Demo comment' : ''}`, 9, regular, MUTED);
+        if (comment.parentId) {
+          const parent=item.comments.find(entry=>entry.id===comment.parentId);
+          if (parent) text(`In reply to ${parent.author.name}`,9,regular,MUTED);
+        }
         text(comment.text);
         y -= 6;
       }

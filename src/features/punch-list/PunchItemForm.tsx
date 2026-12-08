@@ -13,6 +13,8 @@ type PunchItemFormProps = {
   onCancel?: () => void;
   resetAfterSave?: boolean;
   autoFocus?: boolean;
+  roomSuggestions?: string[];
+  categorySuggestions?: string[];
 };
 
 export function PunchItemForm({
@@ -23,6 +25,8 @@ export function PunchItemForm({
   onCancel,
   resetAfterSave = false,
   autoFocus = false,
+  roomSuggestions = [],
+  categorySuggestions = [],
 }: PunchItemFormProps) {
   const [fields, setFields] = useState(initialValues);
   const [error, setError] = useState('');
@@ -73,18 +77,22 @@ export function PunchItemForm({
       />
       <label htmlFor={`${idPrefix}-room-location`}>Room / location (optional)</label>
       <input
+        list={`${idPrefix}-rooms`}
         id={`${idPrefix}-room-location`}
         value={fields.roomLocation}
         onChange={(event) => updateField('roomLocation', event.target.value)}
         maxLength={150}
       />
+      <datalist id={`${idPrefix}-rooms`}>{roomSuggestions.map(room=><option key={room} value={room} />)}</datalist>
       <label htmlFor={`${idPrefix}-category`}>Category (optional)</label>
       <input
+        list={`${idPrefix}-categories`}
         id={`${idPrefix}-category`}
         value={fields.category}
         onChange={(event) => updateField('category', event.target.value)}
         maxLength={60}
       />
+      <datalist id={`${idPrefix}-categories`}>{categorySuggestions.map(category=><option key={category} value={category} />)}</datalist>
       {error && <p className="punch-list-error" role="alert">{error}</p>}
       <div className="punch-list-actions">
         <button className="primary" type="submit" disabled={saving}>{submitLabel}</button>
