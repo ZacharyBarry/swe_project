@@ -31,7 +31,7 @@ export function ProjectOverview({ project, items, role, contractorId, canUpload,
   const max = Math.max(items.length, 1);
 
   return <div className="project-dashboard">
-    <section className="dashboard-intro">
+    <section className="dashboard-intro" data-tutorial="dashboard">
       <div>
         {project.id === sampleProject.id && <p className="dashboard-example">Sample project</p>}
         <h1>{project.name}</h1>
@@ -47,7 +47,7 @@ export function ProjectOverview({ project, items, role, contractorId, canUpload,
           {drawing ? 'Open drawing' : 'Add a drawing'} <span aria-hidden="true">↗</span></button>}
     </section>
     <div className={'dashboard-grid'+(contractorId ? ' dashboard-assigned' : '')}>
-      <section className="panel dashboard-work" aria-labelledby="dashboard-work-title">
+      <section className="panel dashboard-work" data-tutorial="assigned-work" aria-labelledby="dashboard-work-title">
         <div className="section-head"><h2 id="dashboard-work-title">{contractorId ? 'Assigned to me' : review ? 'Ready for review' : 'Active issues'}</h2></div>
         {queue.length ? <ul className="rows">{(contractorId ? [...queue].sort((a,b)=>Number(a.status==='Ready for Review')-Number(b.status==='Ready for Review')) : queue.slice(0,5)).map(item => <li className="dashboard-issue" key={item.id}>
           <div><strong>{item.title}</strong><small>{item.roomLocation || 'Location unspecified'}{review && ' · ' + (item.assignee?.name.replace(/^Sample /, '').replace(/ \(demo\)$/, '') || 'Unassigned')}</small>

@@ -77,7 +77,9 @@ export function createHostedApp(getDb = backendSupabase) {
       throw new HttpError(400,'This link is invalid. Ask for a fresh link.');
     }
     const verified=await getDb().auth.verifyOtp({type,token_hash:token});
-    if (verified.error || !verified.data.user) throw new HttpError(400,'This link has expired or was already used. Ask for a fresh link.');
+    if (verified.error || !verified.data.user || verified.data.user.app_metadata?.punch_list_account_disabled===true) {
+      throw new HttpError(400,'This link is unavailable. Ask your workspace administrator for help.');
+    }
     const client=getDb();
     await saveNewPassword(client,verified.data.user.id,password);
     if (verified.data.session) await client.auth.admin.signOut(verified.data.session.access_token,'global');
@@ -93,6 +95,7 @@ export function createHostedApp(getDb = backendSupabase) {
       !user.identities?.some(identity => identity.provider === 'email')) {
       throw new HttpError(401,'Sign in with your confirmed email account.');
     }
+    if (user.app_metadata?.punch_list_account_disabled===true) throw new HttpError(403,'This account has been deactivated. Contact your workspace administrator.');
     if (user.app_metadata?.punch_list_password_reset===true && !(req.method==='POST' && req.path==='/me/complete-password-reset')) {
       throw new HttpError(428,'Set a new password before continuing.');
     }
@@ -113,6 +116,48 @@ export function createHostedApp(getDb = backendSupabase) {
     if (verified.data.session) await db(res).auth.admin.signOut(verified.data.session.access_token,'global');
     res.status(204).end();
   });
+  async function workspaceAdmin(client:DB,userId:string) {
+    const result=await client.from('workspace_admins').select('user_id').eq('user_id',userId).maybeSingle();
+    if (result.error) throw result.error;
+    return Boolean(result.data);
+  }
+
+  app.get('/api/workspace/accounts',async (_req,res)=>{
+    const client=db(res);
+    if (!await workspaceAdmin(client,actor(res).id)) throw new HttpError(403,'Workspace administrator access required.');
+    const accounts=[];
+    for (let page=1;;page++) {
+      const result=await client.auth.admin.listUsers({page,perPage:100});
+      if (result.error) throw result.error;
+      accounts.push(...result.data.users.filter(user=>user.email).map(user=>({
+        id:user.id,email:user.email,confirmed:Boolean(user.email_confirmed_at),
+        disabled:user.app_metadata?.punch_list_account_disabled===true,
+      })));
+      if (result.data.users.length<100) break;
+    }
+    res.json(accounts);
+  });
+
+  app.patch('/api/workspace/accounts/:user',async (req,res)=>{
+    const client=db(res), target=id(req.params.user);
+    if (!await workspaceAdmin(client,actor(res).id)) throw new HttpError(403,'Workspace administrator access required.');
+    const {disabled}=req.body ?? {};
+    if (typeof disabled!=='boolean') throw new HttpError(400,'Choose whether to deactivate the account.');
+    if (target===actor(res).id || await workspaceAdmin(client,target)) {
+      throw new HttpError(403,'Workspace administrator accounts are managed separately.');
+    }
+    if (disabled) {
+      const ownership=unwrap(await client.from('project_members').select('project_id').eq('user_id',target).eq('role','owner').limit(1));
+      if (ownership.length) throw new HttpError(409,'Transfer or change this person’s project owner roles before deactivating their account.');
+    }
+    const result=await client.auth.admin.updateUserById(target,{
+      app_metadata:{punch_list_account_disabled:disabled},
+      ban_duration:disabled ? '876000h' : 'none',
+    });
+    if (result.error) throw result.error;
+    res.status(204).end();
+  });
+
   app.get('/api/me', async (_req,res) => {
     const client = db(res), who = actor(res);
     const {error} = await client.rpc('bind_workspace_user',{actor:who.id,address:who.email});
@@ -122,7 +167,7 @@ export function createHostedApp(getDb = backendSupabase) {
     res.json({...who,name:profile.name,tourVersion:profile.walkthrough_version,canCreate:admin.length>0,avatar:profile.avatar_path ? await signedRead(client,'workspace-media',profile.avatar_path) : undefined});
   });
   app.post('/api/me/walkthrough', async (_req,res) => {
-    const {error}=await db(res).from('profiles').update({walkthrough_version:1}).eq('user_id',actor(res).id);
+    const {error}=await db(res).from('profiles').update({walkthrough_version:2}).eq('user_id',actor(res).id);
     if (error) throw error;
     res.status(204).end();
   });

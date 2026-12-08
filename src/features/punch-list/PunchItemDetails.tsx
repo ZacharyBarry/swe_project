@@ -136,7 +136,7 @@ export function PunchItemDetails({
   }
 
   return (
-    <section className="punch-list-panel punch-list-details" aria-labelledby="item-details-heading">
+    <section className="punch-list-panel punch-list-details" data-tutorial="ticket-detail" aria-labelledby="item-details-heading">
       <h2 id="item-details-heading" ref={heading} tabIndex={-1}>{item.title}</h2>
       {locations.map((location, index) => <button key={location.stampId} type="button" onClick={() => onShowDrawing?.(location)}>
         Show on drawing{locations.length > 1 ? ' · Pin ' + (index + 1) + ', page ' + location.page : ''}
@@ -178,7 +178,7 @@ export function PunchItemDetails({
               </select>
             </label>
             {canDocument && <div className="actions">
-              <button type="submit" disabled={savingStatus || pendingStatus === null || pendingStatus === item.status}>Save status</button>
+              <button type="submit" data-tutorial="ticket-status" disabled={savingStatus || pendingStatus === null || pendingStatus === item.status}>Save status</button>
               {pendingStatus !== null && <button type="button" disabled={savingStatus} onClick={() => {
                 setPendingStatus(null);
                 setStatusFeedback(null);

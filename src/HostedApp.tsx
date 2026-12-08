@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { LoadingStatus } from './components/LoadingStatus';
 import { Brand, WorkspaceShell } from './components/WorkspaceShell';
 import { ProjectWorkspace } from './App';
 import { ProjectsPage, projectRequest, type Project } from './features/projects/ProjectsPage';
@@ -149,6 +150,7 @@ export function HostedApp() {
       <div className="login-photo"><img src="/brand/library-pond.webp" alt="UMBC Library Pond in autumn" /></div>
       <section className="login-content">
         <h1>{session ? 'Opening your workspace' : 'Sign in'}</h1>
+        {auth && !error && (session===undefined || Boolean(session)) && <LoadingStatus label="Loading your workspace…" />}
         {(error || !auth) && <p role="alert" className="error">{error || 'Sign-in is unavailable. Configure the Supabase URL and publishable key.'}</p>}
         {session===null && location.hash==='#password-updated' && <p role="status">Password saved. Sign in to continue.</p>}
         {auth && session===null && <form className="stack" onSubmit={login}>
@@ -198,7 +200,7 @@ function HostedProject({project,projects,user,pending,logout,open,home,changeAva
   if (!state) return <WorkspaceShell page="overview" project={project} projects={projects} onSwitchProject={open}
     user={user} onLogout={logout} onChangeAvatar={changeAvatar}>
     {error ? <p role="alert" className="error">{error} <button onClick={() => void reload().catch(problem=>setError(problem.message))}>Retry</button></p> :
-      <p role="status">Loading project…</p>}
+      <LoadingStatus label="Loading project…" />}
   </WorkspaceShell>;
 
   return <ProjectWorkspace project={project} projects={projects} onSwitchProject={open} onHome={home}
@@ -219,6 +221,7 @@ function HostedProject({project,projects,user,pending,logout,open,home,changeAva
         try { await reload(); } catch { setError('Account created. Reload the project to refresh the Users list.'); }
         return result;
       },
+      manageAccounts:user.canCreate,
       resetPassword:user.canCreate ? userId=>api(path+'/members/'+userId+'/password-reset','POST',{}) : undefined,
       loadPhoto,
       refresh:reload, error,

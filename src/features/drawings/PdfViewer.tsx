@@ -5,6 +5,7 @@ import {
   type PDFDocumentProxy,
 } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import {LoadingStatus} from '../../components/LoadingStatus';
 import { StampPage } from './StampPage';
 import type { StampClient } from './stampApi';
 import type { DrawingLocation, PlacementSession } from './issuePlacement';
@@ -77,6 +78,6 @@ export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange
       <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom}
         disabled={disabled} onBusyChange={setBusy} stampClient={stampClient} temporary={temporary} itemLinks={itemLinks} canWriteStamps={canWriteStamps}
         toolbar={tools} placement={placement} awaitSheet={awaitSheet} focusStampId={target?.page === pageNumber ? target.stampId : undefined} initialPlacement={target?.page === pageNumber && target.placeIssue} onDraftChange={onDraftChange} />
-      : <p role="status">Opening PDF…</p>}
+      : <LoadingStatus label="Opening PDF…" />}
   </div>;
 }

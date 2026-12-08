@@ -77,7 +77,7 @@ export function PunchListPage({selectedItemId, onSelectItem, items, filters, onF
     <div className={'item-layout' + (selected ? ' item-selected' : '')}>
       <section className="panel item-list" aria-label="Punch-list results">
         <div className="filter-search">
-          <label>Search items<input type="search" value={filters.search} onChange={event => setFilter('search', event.target.value)} placeholder="Title or description" /></label>
+          <label data-tutorial="issue-search">Search items<input type="search" value={filters.search} onChange={event => setFilter('search', event.target.value)} placeholder="Title or description" /></label>
           <button className="mobile-filter" type="button" aria-expanded={showFilters} aria-controls="item-filters" onClick={() => setShowFilters(!showFilters)}>Filters{activeFilters ? ' (' + activeFilters + ')' : ''}</button>
         </div>
         <div id="item-filters" className={'filter-grid' + (showFilters ? ' filter-open' : '')}>

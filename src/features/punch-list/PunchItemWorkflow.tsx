@@ -75,7 +75,7 @@ export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions:
     finally { setSaving(false); }
   }
   return <div className="punch-workflow">
-    <section aria-labelledby="assignment-heading">
+    <section data-tutorial="ticket-assignment" aria-labelledby="assignment-heading">
       <h3 id="assignment-heading">Assignment</h3>
       <form onSubmit={assign}>
         <label>Assigned contractor
@@ -158,7 +158,7 @@ export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions:
         <p>Approved by: {item.approval.approvedBy.name}</p>
         <p><time dateTime={item.approval.approvedAt}>{new Date(item.approval.approvedAt).toLocaleString()}</time></p>
       </div> : <p>{item.status === 'Ready for Review' ? `Ready for approval by ${actions.approver.name}.` : 'Set the item to Ready for Review before approving completion.'}</p>}
-      <button type="button" disabled={saving || !actions.canApprove(item) || item.status !== 'Ready for Review'} onClick={approve}>Approve completion</button>
+      <button type="button" data-tutorial="approve-issue" disabled={saving || !actions.canApprove(item) || item.status !== 'Ready for Review'} onClick={approve}>Approve completion</button>
     </section>
     {actions.loadActivity && <details onToggle={async event=>{
       if (!event.currentTarget.open) return;

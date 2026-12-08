@@ -8,6 +8,7 @@ import { demoSession } from '../demo/demoAuth';
 import { allowControl, type DemoAccess } from '../demo/demoPermissions';
 import type { DrawingLocation, PlacementSession } from './issuePlacement';
 import type { PunchItem } from '../punch-list/punchItems';
+import {LoadingStatus} from '../../components/LoadingStatus';
 import './drawings.css';
 import { checkResponse, listProjectSheets, type Sheet } from './projectSheets';
 import { api, downloadFile, hostedMode, uploadFile } from '../../hostedApi';
@@ -154,7 +155,7 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
 
   return <section className="drawing" aria-label="Drawing workspace">
     <div className="section-head"><h1>Drawings</h1></div>
-    <div className="drawing-picker panel">
+    <div className="drawing-picker panel" data-tutorial="drawing-picker">
       <label>{demo ? 'Project drawings · Demo' : 'Saved drawings'}
         <select value={sheetId ?? ''} disabled={busy || Boolean(uploadStage) || stampBusy || loading} onChange={event => {
           const sheet = sheets.find(entry => entry.id === event.target.value);
@@ -173,8 +174,9 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
         </>}
       </div>
     </div>
-    {busy && <p role="status">Opening or saving drawing…</p>}
-    {uploadStage && <p className="notice" role="status">{file?.name} · {uploadStage}</p>}
+    {loading && <LoadingStatus label="Loading saved drawings…" />}
+    {busy && <LoadingStatus label="Opening or saving drawing…" />}
+    {uploadStage && <LoadingStatus label={file?.name+' · '+uploadStage} />}
     {error && <p className="error" role="alert">{error}</p>}
     {message && <p className="muted" role="status">{message}</p>}
     {file ? <PdfViewer key={selection} file={file} sheetId={sheetId} awaitSheet={hostedMode && !demo && !sheetId ? awaitSheet : undefined} disabled={busy} onBusyChange={setStampBusy}

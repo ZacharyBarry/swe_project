@@ -1,11 +1,13 @@
-import { useRef, useState, type FormEvent } from 'react';
-import type { HostedMember, ProjectAccess } from '../../hostedApi';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {api,type HostedMember,type ProjectAccess,type RegisteredAccount} from '../../hostedApi';
+import { LoadingStatus } from '../../components/LoadingStatus';
 import { demoRoleLabels } from '../demo/demoAuth';
 import type { PunchItem } from '../punch-list/punchItems';
 
-export function HostedUsers({projectName,members,items,command,createAccount,resetPassword,activeUser}:{
+export function HostedUsers({projectName,members,items,command,createAccount,resetPassword,activeUser,manageAccounts}:{
   projectName:string;
   activeUser:string;
+  manageAccounts?:boolean;
   resetPassword?:(userId:string)=>Promise<{email:string;token:string}>;
   members:HostedMember[]; items:PunchItem[]; command:(action:string,data:object)=>Promise<unknown>;
   createAccount:(data:object)=>Promise<ProjectAccess>;
@@ -28,6 +30,38 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
+  const [accounts,setAccounts]=useState<RegisteredAccount[]>([]);
+  const [loadingAccounts,setLoadingAccounts]=useState(Boolean(manageAccounts));
+  const [directoryError,setDirectoryError]=useState('');
+  const [query,setQuery]=useState('');
+  const [grantEmail,setGrantEmail]=useState('');
+  const grantRole=useRef<HTMLSelectElement>(null);
+  const matching=accounts.filter(account=>account.email.toLowerCase().includes(query.trim().toLowerCase()));
+  async function loadAccounts(signal?:AbortSignal) {
+    setLoadingAccounts(true);setDirectoryError('');
+    try {const rows=await api<RegisteredAccount[]>('/api/workspace/accounts','GET',undefined,signal);
+      if (!signal?.aborted) setAccounts(rows);
+    } catch(problem) {
+      if (!signal?.aborted) setDirectoryError(problem instanceof Error ? problem.message : 'Could not load registered accounts.');
+    } finally {if (!signal?.aborted) setLoadingAccounts(false);}
+  }
+  useEffect(()=>{
+    if (!manageAccounts) return;
+    const controller=new AbortController();
+    void loadAccounts(controller.signal);
+    return ()=>controller.abort();
+  },[manageAccounts]);
+
+  async function setAccountDisabled(account:RegisteredAccount) {
+    if (!account.disabled && !window.confirm('Deactivate '+account.email+'? They will lose sign-in access across the workspace. Project history stays available.')) return;
+    setBusy(true);setDirectoryError('');setMessage('');
+    try {
+      await api('/api/workspace/accounts/'+account.id,'PATCH',{disabled:!account.disabled});
+      setAccounts(rows=>rows.map(row=>row.id===account.id ? {...row,disabled:!row.disabled} : row));
+      setMessage(account.disabled ? 'Account reactivated.' : 'Account deactivated.');
+    } catch(problem) {setDirectoryError(problem instanceof Error ? problem.message : 'Could not update account.');}
+    finally {setBusy(false);}
+  }
   const [choices,setChoices]=useState<Record<string,string>>({});
   const available=items.filter(item=>!item.assignee && item.status!=='Completed');
 
@@ -47,7 +81,7 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
       setMessage(access.self ? 'You already have Admin/Owner access to this project.' :
         access.existing ? 'This person already has '+demoRoleLabels[access.role]+' access.' :
         access.pending ? 'Access reserved. The person must sign in with this email.' : 'Project access granted.');
-      form.reset();
+      form.reset(); setGrantEmail('');
     } catch(problem) { setError(problem instanceof Error ? problem.message : 'Could not grant access.'); }
     finally { setBusy(false); }
   }
@@ -62,6 +96,7 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
       const access=existing ? await command('grant',data) as ProjectAccess : await createAccount(data);
       form.reset();
       setResult(access);
+      if (manageAccounts) void loadAccounts();
     } catch(problem) {
       const message=problem instanceof Error ? problem.message : 'Could not create account.';
       if (message.startsWith('That account already exists')) setExisting(true);
@@ -72,7 +107,7 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
   return <section className="stack">
     <div className="section-head">
       <h1>Users</h1>
-      <button type="button" className="primary" onClick={()=>{setAccountError(''); setResult(undefined); setExisting(false); setCopied(''); accountDialog.current?.showModal();}}>Invite teammate</button>
+      <button type="button" data-tutorial="invite" className="primary" onClick={()=>{setAccountError(''); setResult(undefined); setExisting(false); setCopied(''); accountDialog.current?.showModal();}}>Invite teammate</button>
     </div>
     <dialog ref={accountDialog} aria-labelledby="create-account-heading"
       onCancel={event=>{ if (busy) event.preventDefault(); }}
@@ -109,6 +144,7 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
           <option value="contractor">Contractor</option><option value="architect">Architect</option><option value="owner">Owner</option>
         </select></label>
         {accountError && <p role="alert" className="error">{accountError}</p>}
+        {busy && <LoadingStatus label="Preparing teammate access…" />}
         <div className="actions">
           <button className="primary" disabled={busy}>{busy ? 'Saving…' : existing ? 'Grant project access' : 'Generate invite link'}</button>
           <button type="button" disabled={busy} onClick={()=>accountDialog.current?.close()}>Cancel</button>
@@ -116,23 +152,47 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
       </form>}
     </dialog>
     <form className="panel project-access-form" onSubmit={grant}>
-      <label>Email<input name="email" type="email" required maxLength={254} /></label>
-      <label>Project role<select name="role" defaultValue="contractor">
+      <label>Email<input name="email" type="email" required maxLength={254} value={grantEmail} onChange={event=>setGrantEmail(event.target.value)} /></label>
+      <label>Project role<select ref={grantRole} name="role" defaultValue="contractor">
         <option value="contractor">Contractor</option><option value="architect">Architect</option><option value="owner">Owner</option>
       </select></label>
       <button className="primary" disabled={busy}>Grant access</button>
     </form>
+    {busy && <LoadingStatus label="Saving user changes…" />}
+    {manageAccounts && <section className="panel stack" aria-labelledby="registered-heading">
+      <h2 id="registered-heading">Registered accounts</h2>
+      <label>Find an account<input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search by email" /></label>
+      {loadingAccounts && <LoadingStatus label="Loading registered accounts…" />}
+      {directoryError && <p role="alert" className="error">{directoryError} <button type="button" onClick={()=>void loadAccounts()}>Reload accounts</button></p>}
+      {!loadingAccounts && !directoryError && !matching.length && <p>No matching accounts.</p>}
+      <ul className="rows">{matching.map(account=>{
+        const member=members.find(person=>person.id===account.id || person.email===account.email);
+        return <li className="registered-account" key={account.id}>
+          <div><strong>{account.email}</strong><small>{account.disabled ? 'Deactivated' : !account.confirmed ? 'Invitation pending' :
+            member ? demoRoleLabels[member.role]+' in this project' : 'Registered'}</small></div>
+          <div className="actions">
+            {!member && !account.disabled && <button type="button" disabled={busy} onClick={()=>{setGrantEmail(account.email);grantRole.current?.focus();}}>Add to project</button>}
+            {account.id!==activeUser && <button type="button" disabled={busy} onClick={()=>void setAccountDisabled(account)}>
+              {account.disabled ? 'Reactivate account' : 'Deactivate account'}
+            </button>}
+          </div>
+        </li>;
+      })}</ul>
+    </section>}
     {error && <p role="alert" className="error">{error}</p>}
     {message && <p role="status">{message}</p>}
+    <h2>Project members</h2>
     <ul className="rows panel">
       {members.map(person => {
         const email=person.email;
         const count=person.id ? items.filter(item=>item.assignee?.id===person.id).length : 0;
         return <li className="stack" key={email}>
-          <div className="actions">
+          <div className="member-controls">
+            <div className="member-identity">
             {person.avatar && <span className="profile-avatar"><img src={person.avatar} alt="" /></span>}
-            <strong>{person.name}</strong><small>{email}</small><span>{person.role}</span>
+            <strong>{person.name}</strong><small>{email}</small><span>{demoRoleLabels[person.role]}</span>
             {!person.id && <small>Awaiting first sign-in</small>}
+            </div>
             {person.id && email && <button type="button" disabled={busy} onClick={()=>{
               const name=window.prompt('Name shown in this project',person.name);
               if (name?.trim()) void perform('rename-member',{email,name},'Project name saved.');
@@ -147,7 +207,7 @@ export function HostedUsers({projectName,members,items,command,createAccount,res
               } catch(problem) {setError(problem instanceof Error ? problem.message : 'Could not require a password reset.');}
               finally {setBusy(false);}
             }}>Require password reset</button>}
-            {email && <form className="actions" onSubmit={event=>{
+            {email && <form className="member-role-form" onSubmit={event=>{
               event.preventDefault();
               const role=new FormData(event.currentTarget).get('role');
               if (role!==person.role) void perform('change-role',{email,role},'Project role updated.');
