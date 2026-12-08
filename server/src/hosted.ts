@@ -254,6 +254,32 @@ export function createHostedApp(getDb = backendSupabase) {
     res.status(201).json({...access,email:address,token:invite.data.properties.hashed_token});
   });
 
+  app.post('/api/projects/:project/members/:user/restore', async (req,res) => {
+    const client=db(res), who=actor(res), pid=project(req), target=id(req.params.user);
+    if (!await workspaceAdmin(client,who.id)) throw new HttpError(403,'Workspace administrator access required.');
+    await member(client,who,pid,['owner']);
+    const {role}=req.body ?? {};
+    if (!roles.includes(role)) throw new HttpError(400,'Choose a project role.');
+    if (target===who.id || await workspaceAdmin(client,target)) {
+      throw new HttpError(403,'Workspace administrator accounts are managed separately.');
+    }
+    const {data,error}=await client.auth.admin.getUserById(target);
+    if (error) throw error;
+    const account=data.user;
+    if (!account?.email || !account.email_confirmed_at) throw new HttpError(409,'This account must finish its invitation first.');
+    const access=await write(client,who,pid,'grant',{email:account.email,role,verifiedUserId:target});
+    if (access.pending || access.role!==role) {
+      throw new HttpError(409,'Check the existing membership and save the correct project role before restoring sign-in.');
+    }
+    if (account.app_metadata?.punch_list_account_disabled===true) {
+      const update=await client.auth.admin.updateUserById(target,{
+        app_metadata:{punch_list_account_disabled:false},ban_duration:'none',
+      });
+      if (update.error) throw new HttpError(503,'Project role saved. Reactivation did not complete. Retry to restore sign-in.');
+    }
+    res.json({...access,restored:true});
+  });
+
   app.post('/api/projects/:project/members/:user/password-reset', async (req,res) => {
     const client=db(res), who=actor(res), pid=project(req), target=id(req.params.user);
     const admin=await client.from('workspace_admins').select('user_id').eq('user_id',who.id).maybeSingle();

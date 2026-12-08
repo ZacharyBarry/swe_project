@@ -107,6 +107,10 @@ test('registered-account listing and deactivation are restricted to workspace ad
   const target='00000000-0000-4000-8000-000000000022';
   let targetOwnsProject=true;
   let changed=false;
+  let restoreRole='contractor';
+  let restoreWrites=0;
+  let restored=false;
+  let ownerRole='owner';
   const client={
     auth:{
       getUser:async (token:string)=>({data:{user:{
@@ -115,20 +119,37 @@ test('registered-account listing and deactivation are restricted to workspace ad
       }},error:null}),
       admin:{
         listUsers:async ()=>({data:{users:[{id:target,email:'teammate@example.com',email_confirmed_at:'2026-12-08',secret:'hidden'}]},error:null}),
-        updateUserById:async (id:string,update:object)=>{
+        getUserById:async (id:string)=>{
           assert.equal(id,target);
-          assert.deepEqual(update,{app_metadata:{punch_list_account_disabled:true},ban_duration:'876000h'});
-          changed=true;
+          return {data:{user:{id,email:'teammate@example.com',email_confirmed_at:'2026-12-08',
+            app_metadata:{punch_list_account_disabled:true}}},error:null};
+        },
+        updateUserById:async (id:string,update:{ban_duration:string})=>{
+          assert.equal(id,target);
+          if (update.ban_duration==='none') {
+            assert.ok(restoreWrites>0);
+            assert.deepEqual(update,{app_metadata:{punch_list_account_disabled:false},ban_duration:'none'});
+            restored=true;
+          } else {
+            assert.deepEqual(update,{app_metadata:{punch_list_account_disabled:true},ban_duration:'876000h'});
+            changed=true;
+          }
           return {error:null};
         },
       },
+    },
+    rpc(action:string,args:{payload:object}) {
+      assert.equal(action,'workspace_write');
+      assert.deepEqual(args.payload,{email:'teammate@example.com',role:'contractor',verifiedUserId:target});
+      restoreWrites++;
+      return {data:{role:restoreRole,pending:false},error:null};
     },
     from(table:string) {
       let targetId='';
       const query={
         select:()=>query,
         eq:(key:string,value:string)=>{if(key==='user_id')targetId=value;return query;},
-        maybeSingle:async()=>({data:targetId===admin ? {user_id:admin} : null,error:null}),
+        maybeSingle:async()=>({data:targetId===admin ? {user_id:admin,role:ownerRole} : null,error:null}),
         limit:async()=>({data:targetOwnsProject ? [{project_id:'project'}] : [],error:null}),
       };
       assert.ok(['workspace_admins','project_members'].includes(table));
@@ -157,5 +178,22 @@ test('registered-account listing and deactivation are restricted to workspace ad
     targetOwnsProject=false;
     assert.equal((await deactivate('admin',target)).status,204);
     assert.equal(changed,true);
+    const restore=(token:string)=>fetch('http://127.0.0.1:'+address.port+'/api/projects/00000000-0000-4000-8000-000000000031/members/'+target+'/restore',{
+      method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({role:'contractor'}),
+    });
+    assert.equal((await restore('member')).status,403);
+    ownerRole='architect';
+    assert.equal((await restore('admin')).status,403);
+    assert.equal(restoreWrites,0);
+    ownerRole='owner';
+    restoreRole='owner';
+    assert.equal((await restore('admin')).status,409);
+    assert.equal(restored,false);
+    restoreRole='contractor';
+    const response=await restore('admin');
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).restored,true);
+    assert.equal(restored,true);
   } finally {server.close();}
 });
