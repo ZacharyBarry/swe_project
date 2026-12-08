@@ -9,15 +9,9 @@ import { allowControl, type DemoAccess } from '../demo/demoPermissions';
 import type { DrawingLocation, PlacementSession } from './issuePlacement';
 import type { PunchItem } from '../punch-list/punchItems';
 import './drawings.css';
+import { checkResponse, listProjectSheets, type Sheet } from './projectSheets';
+import { sampleDrawingUrl } from '../projects/sampleProject';
 
-type Sheet = { id: string; filename: string; created_at: string };
-async function checkResponse(response: Response) {
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new Error(body?.error ?? 'Request failed. Make sure the backend is running.');
-  }
-  return response;
-}
 
 export function DrawingsPage({ projectId, items, placement, target, onDraftChange, onViewLinkedItem, demoAccess }: {
   projectId: string; items: PunchItem[]; placement: PlacementSession; target?: DrawingLocation;
@@ -52,7 +46,7 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
 
   useEffect(() => {
     const controller = new AbortController();
-    const result = demo ? demo.list() : fetch(`/api/sheets?projectId=${projectId}`, { signal: controller.signal }).then(checkResponse).then(r => r.json());
+    const result = demo ? demo.list() : listProjectSheets(projectId, controller.signal);
     result.then(rows => { if (!controller.signal.aborted) setSheets(rows); })
       .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -124,10 +118,13 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
           {sheets.map(sheet => <option key={sheet.id} value={sheet.id}>{sheet.filename}</option>)}
         </select>
       </label>
-      {canUpload && <div className="actions">
+      <div className="actions">
+        <a className="button" href={sampleDrawingUrl} download>Download sample PDF</a>
+        {canUpload && <>
         <label className="button upload-button">Open PDF<input id="drawing-file" type="file" accept=".pdf,application/pdf" onChange={chooseFile} disabled={busy || stampBusy || loading} /></label>
         {file && !sheetId && <button className="primary" type="button" onClick={saveFile} disabled={busy || stampBusy}>{demo ? 'Keep for this session' : 'Save drawing'}</button>}
-      </div>}
+        </>}
+      </div>
     </div>
     {busy && <p role="status">Opening or saving drawing…</p>}
     {error && <p className="error" role="alert">{error}</p>}

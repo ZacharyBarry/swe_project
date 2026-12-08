@@ -69,9 +69,9 @@ test('read-only users can view linked items but cannot change links, manage proj
   assert.match(html, /disabled="">Remove link/);
   assert.doesNotMatch(html, /disabled="">View item/);
   assert.match(html, />View item</);
-  const sidebar = renderToStaticMarkup(createElement(WorkspaceShell, {page: 'punch-list', name: 'Demo', canExport: false, onLogout: () => {}, children: null}));
-  assert.doesNotMatch(sidebar, /href="#reports"/);
-  const projects = renderToStaticMarkup(createElement(ProjectsPage, { onOpen: () => {}, canManage: false }));
+  const sidebar = renderToStaticMarkup(createElement(WorkspaceShell, {page: 'punch-list', project: {id: projectId, name: 'Demo'}, projects: [], onSwitchProject: () => {}, canExport: false, onLogout: () => {}, children: null}));
+  assert.doesNotMatch(sidebar, /href="#(?:reports|users)"/);
+  const projects = renderToStaticMarkup(createElement(ProjectsPage, { onOpen: () => {}, canManage: false, projects: [], setProjects: () => {} }));
   assert.doesNotMatch(projects, />Create project</);
   assert.match(projects, /Only Admin\/Owner can create/);
 });

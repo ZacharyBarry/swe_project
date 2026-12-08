@@ -9,12 +9,12 @@ import { StampItemLink } from './StampItemLink';
 import type { StampItemLinks } from './stampItemLinks';
 import { zoomFromWheel, scrollToZoomAnchor, type ZoomAnchor } from './wheelZoom';
 
-export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange, stampClient = apiStampClient, temporary = false, itemLinks, canWriteStamps = true, toolbar, placement, focusStampId, onDraftChange }: {
+export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabled, onBusyChange, stampClient = apiStampClient, temporary = false, itemLinks, canWriteStamps = true, toolbar, placement, focusStampId, initialPlacement, onDraftChange }: {
   pdf: PDFDocumentProxy; pageNumber: number; sheetId: string | null; zoom: number;
   onZoomChange: (zoom: number) => void; disabled: boolean; onBusyChange: (busy: boolean) => void;
   stampClient?: StampClient; temporary?: boolean;
   itemLinks?: StampItemLinks;
-  canWriteStamps?: boolean; toolbar: ReactNode; placement: PlacementSession; focusStampId?: string;
+  canWriteStamps?: boolean; toolbar: ReactNode; placement: PlacementSession; focusStampId?: string; initialPlacement?: boolean;
   onDraftChange: (dirty: boolean) => void;
 }) {
   const { loadStamps, loadTypes, saveStamp, removeStamp } = stampClient;
@@ -122,6 +122,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
         if (controller.signal.aborted) return;
         setStamps(rows); setTypes(catalog); setTypeId(catalog[0]?.id ?? '');
         if (focusStampId && rows.some(stamp => stamp.id === focusStampId)) setSelectedId(focusStampId);
+        if (initialPlacement && canWriteStamps && placement.canCreate && catalog.length) setPlacing(true);
         const pending = placement.pending.get(recoveryKey);
         if (pending && canWriteStamps && placement.canCreate) {
           setFields(pending.fields);
@@ -134,7 +135,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
       .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [sheetId, pageNumber, reload, stampClient, focusStampId]);
+  }, [sheetId, pageNumber, reload, stampClient, focusStampId, initialPlacement]);
   useEffect(() => {
     if (focusStampId && selectedId === focusStampId && view) {
       const mark = document.getElementById('drawing-stamp-' + focusStampId);

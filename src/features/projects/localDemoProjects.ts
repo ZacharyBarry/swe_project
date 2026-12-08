@@ -5,6 +5,7 @@ export { localDemoMode, isLocalDemoEnabled } from '../demo/demoMode';
 export function createLocalProjectStore() {
   const projects = new Map<string, LocalProject>();
   return {
+    addExample(project: LocalProject) { projects.set(project.id, {...project}); },
     async request(path = '', method = 'GET', name?: string) {
       if (method === 'GET' && path === '') return [...projects.values()].map(project => ({ ...project }));
       if ((method === 'POST' && path === '') || (method === 'PATCH' && path.startsWith('/'))) {

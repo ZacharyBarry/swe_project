@@ -1,8 +1,8 @@
 import { normalizePunchItemFields, validatePunchItemFields, type PunchItemFields } from '../punch-list/punchItems';
 import type { Draft, Stamp, StampClient } from './stampApi';
 
-export type DrawingLocation = { sheetId: string; page: number; stampId: string };
-export type ItemLink = DrawingLocation & { itemId: string };
+export type DrawingLocation = { sheetId: string; page: number; stampId?: string; placeIssue?: boolean };
+export type ItemLink = DrawingLocation & { itemId: string; stampId: string };
 
 export type PendingIssue = {
   draft: Draft;

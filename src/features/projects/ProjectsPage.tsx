@@ -16,8 +16,9 @@ export async function projectRequest(path = '', method = 'GET', name?: string) {
   }
   return response.status === 204 ? null : response.json();
 }
-export function ProjectsPage({ onOpen, canManage = true }: { onOpen: (project: Project) => void; canManage?: boolean }) {
-  const [projects, setProjects] = useState<Project[]>([]);
+export function ProjectsPage({ onOpen, canManage = true, projects, setProjects }: {
+  onOpen: (project: Project) => void; canManage?: boolean; projects: Project[]; setProjects: React.Dispatch<React.SetStateAction<Project[]>>;
+}) {
   const [editing, setEditing] = useState<Project | null>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState('');

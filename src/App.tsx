@@ -1,8 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import { WorkspaceShell } from './components/WorkspaceShell';
-import { ProjectsPage, type Project } from './features/projects/ProjectsPage';
+import { ProjectsPage, projectRequest, type Project } from './features/projects/ProjectsPage';
 import { localDemoMode } from './features/projects/localDemoProjects';
-import { ProjectOverview } from './features/projects/ProjectOverview';
+import { ProjectOverview, type ListTarget } from './features/projects/ProjectOverview';
+import { sampleProject, seedExample } from './features/projects/sampleProject';
+import { ProjectUsers } from './features/projects/ProjectUsers';
 import { DemoLogin } from './features/demo/DemoLogin';
 import { demoSession, type DemoUser } from './features/demo/demoAuth';
 import { allowControl, demoActor, requireDemoPermission } from './features/demo/demoPermissions';
@@ -10,6 +12,7 @@ import { createDemoItemActions } from './features/demo/demoActions';
 import { changePunchItemStatus, demoApprover, demoContractors } from './features/punch-list/punchWorkflow';
 import { PunchListPage } from './features/punch-list/PunchListPage';
 import './features/punch-list/punchList.css';
+import './components/workspace.css';
 import { emptyFilters, type ItemFilters } from './features/punch-list/filterPunchItems';
 import { addPunchItemAttachment, createPunchItem, removePunchItemAttachment, updatePunchItemFields, type PunchItem } from './features/punch-list/punchItems';
 import type { DrawingLocation, ItemLink, PendingIssue, PlacementSession } from './features/drawings/issuePlacement';
@@ -21,6 +24,8 @@ const emptyProject: ProjectState = {items: [], links: {}};
 type ProjectState = {items: PunchItem[]; links: Record<string, ItemLink>};
 
 export function App() {
+  const [available, setAvailable] = useState<Project[]>([]);
+  const [loadingProjects, setLoadingProjects] = useState(true);
   const [project, setProject] = useState<Project | null>(null);
   const [projects, setProjects] = useState<Record<string, ProjectState>>({});
   const [signedOut, setSignedOut] = useState(false);
@@ -33,6 +38,38 @@ export function App() {
     setProject(next);
   }
 
+  function openProject(next: Project) {
+    if (user) requireDemoPermission(demoSession.requireUser(), 'view-project', next.id);
+    try { sessionStorage.setItem('punch-list:project:' + (user?.id ?? 'local'), next.id); } catch { /* Storage can be unavailable. */ }
+    window.location.hash = 'overview';
+    selectProject(next);
+  }
+
+  useEffect(() => {
+    if (localDemoMode && !user) return;
+    let active = true;
+    setLoadingProjects(true);
+    async function load() {
+      if (localDemoMode) {
+        const example = await seedExample().catch(() => null);
+        if (active && example) setProjects(previous => previous[sampleProject.id] ? previous : {...previous, [sampleProject.id]: example});
+      }
+      const rows: Project[] = await projectRequest();
+      if (!active) return;
+      setAvailable(rows);
+      let lastId: string | null = null;
+      try { lastId = sessionStorage.getItem('punch-list:project:' + (user?.id ?? 'local')); } catch { /* Storage can be unavailable. */ }
+      const last = rows.find(row => row.id === lastId);
+      const next = last ?? (user ? rows.find(row => row.id === sampleProject.id) : undefined);
+      if (!next) return;
+      if (readPage() === 'projects') history.replaceState(null, '', '#overview');
+      selectProject(next);
+    }
+    void load().catch(() => { /* Projects provides its own retry and backend errors. */ })
+      .finally(() => { if (active) setLoadingProjects(false); });
+    return () => { active = false; };
+  }, [user]);
+
   function logout() {
     demoSession.logout();
     selectProject(null);
@@ -42,13 +79,11 @@ export function App() {
 
   if (localDemoMode && !user) return <DemoLogin signedOut={signedOut} />;
   const demoUser = localDemoMode ? user ?? undefined : undefined;
-  if (!project) return <WorkspaceShell page="projects" user={demoUser} onLogout={logout}>
-    {demoUser && <p className="session-note">Demo workspace · Changes last until this tab refreshes.</p>}
-    <ProjectsPage canManage={!demoUser || demoUser.role === 'owner'} onOpen={next => {
-      if (demoUser) requireDemoPermission(demoSession.requireUser(), 'view-project', next.id);
-      window.location.hash = 'overview';
-      selectProject(next);
-    }} />
+  if (!project) return <WorkspaceShell page="projects" projects={available} onSwitchProject={openProject} user={demoUser} onLogout={logout}>
+    {loadingProjects ? <p role="status">Loading projects…</p> : <>
+      {demoUser && <p className="session-note">Demo workspace · Changes last until this tab refreshes.</p>}
+      <ProjectsPage projects={available} setProjects={setAvailable} canManage={!demoUser || demoUser.role === 'owner'} onOpen={openProject} />
+    </>}
   </WorkspaceShell>;
 
   const state = projects[project.id] ?? emptyProject;
@@ -59,12 +94,12 @@ export function App() {
     pendingByAccount.current.set(context, pending);
   }
   return <ProjectWorkspace key={context} project={project} demoUser={demoUser} onLogout={logout} onHome={() => selectProject(null)}
-    state={state} pending={pending} isCurrent={() => currentProject.current === project.id}
+    projects={available} onSwitchProject={openProject} state={state} pending={pending} isCurrent={() => currentProject.current === project.id}
     update={change => setProjects(previous => ({...previous, [project.id]: change(previous[project.id] ?? emptyProject)}))} />;
 }
 
-function ProjectWorkspace({ project, demoUser, onLogout, onHome, state, pending, isCurrent, update }: {
-  project: Project; demoUser?: DemoUser; onLogout: () => void; onHome: () => void; state: ProjectState;
+function ProjectWorkspace({ project, projects, onSwitchProject, demoUser, onLogout, onHome, state, pending, isCurrent, update }: {
+  project: Project; projects: Project[]; onSwitchProject: (project: Project) => void; demoUser?: DemoUser; onLogout: () => void; onHome: () => void; state: ProjectState;
   pending: Map<string, PendingIssue>; isCurrent: () => boolean; update: (change: (state: ProjectState) => ProjectState) => void;
 }) {
   const [page, setPage] = useState<Page>(readPage);
@@ -119,7 +154,7 @@ function ProjectWorkspace({ project, demoUser, onLogout, onHome, state, pending,
     };
   });
 
-  function openList(filter: {status?: ItemFilters['status']; assignee?: string; itemId?: string}) {
+  function openList(filter: ListTarget) {
     setFilters({...emptyFilters, status: filter.status ?? 'All', assignee: filter.assignee ?? ''});
     setSelectedItemId(filter.itemId ?? null);
     listScroll.current = 0;
@@ -151,9 +186,16 @@ function ProjectWorkspace({ project, demoUser, onLogout, onHome, state, pending,
     },
   };
 
-  return <WorkspaceShell page={page} name={project.name} user={demoUser} onLogout={() => { if (allowLeave()) onLogout(); }} canExport={canExport}>
+  return <WorkspaceShell page={page} project={project} projects={projects} onSwitchProject={next => { if (allowLeave()) onSwitchProject(next); }} user={demoUser} onLogout={() => { if (allowLeave()) onLogout(); }} canExport={canExport}>
     <Suspense fallback={<p role="status">Loading workspace…</p>}>
-      {page === 'overview' && <ProjectOverview items={items} contractorId={demoUser?.role === 'contractor' ? demoActor(demoUser, project.id).id : undefined} canReview={Boolean(demoUser) && canExport} onList={openList} />}
+      {page === 'overview' && <ProjectOverview project={project} items={items} role={demoUser?.role}
+        contractorId={demoUser?.role === 'contractor' ? demoActor(demoUser, project.id).id : undefined}
+        canUpload={allowControl(access, 'upload-drawing')} onList={openList} onDrawing={(sheet, placeIssue) => {
+          setDrawingTarget(sheet ? {sheetId: sheet.id, page: 1, placeIssue} : undefined);
+          window.location.hash = 'drawings';
+        }} />}
+      {page === 'users' && (demoUser?.role === 'owner' ? <ProjectUsers projectId={project.id} items={items}
+        onAssigned={assignee => openList({assignee})} /> : <section className="panel"><h1>Users</h1><p>Access requires a demo owner account.</p><a href="#overview">Back to dashboard</a></section>)}
       {page === 'drawings' && <DrawingsPage projectId={project.id} demoAccess={access} items={items} placement={placement}
         target={drawingTarget} onDraftChange={setDraftWarning} onViewLinkedItem={id => {
           if (allowLeave() && items.some(item => item.id === id)) openList({itemId: id});

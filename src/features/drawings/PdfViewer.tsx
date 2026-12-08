@@ -75,7 +75,7 @@ export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange
     {error ? <p className="error" role="alert">{error}</p> : pdf ?
       <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom}
         disabled={disabled} onBusyChange={setBusy} stampClient={stampClient} temporary={temporary} itemLinks={itemLinks} canWriteStamps={canWriteStamps}
-        toolbar={tools} placement={placement} focusStampId={target?.page === pageNumber ? target.stampId : undefined} onDraftChange={onDraftChange} />
+        toolbar={tools} placement={placement} focusStampId={target?.page === pageNumber ? target.stampId : undefined} initialPlacement={target?.page === pageNumber && target.placeIssue} onDraftChange={onDraftChange} />
       : <p role="status">Opening PDF…</p>}
   </div>;
 }
