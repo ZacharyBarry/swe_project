@@ -9,9 +9,12 @@ type PunchItemFormProps = {
   idPrefix: string;
   initialValues: PunchItemFields;
   submitLabel: string;
-  onSave: (fields: PunchItemFields) => void;
+  onSave: (fields: PunchItemFields) => void | Promise<void>;
   onCancel?: () => void;
   resetAfterSave?: boolean;
+  autoFocus?: boolean;
+  roomSuggestions?: string[];
+  categorySuggestions?: string[];
 };
 
 export function PunchItemForm({
@@ -21,6 +24,9 @@ export function PunchItemForm({
   onSave,
   onCancel,
   resetAfterSave = false,
+  autoFocus = false,
+  roomSuggestions = [],
+  categorySuggestions = [],
 }: PunchItemFormProps) {
   const [fields, setFields] = useState(initialValues);
   const [error, setError] = useState('');
@@ -30,8 +36,10 @@ export function PunchItemForm({
     setError('');
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [saving,setSaving]=useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const normalized = normalizePunchItemFields(fields);
     const validationError = validatePunchItemFields(normalized);
     if (validationError) {
@@ -39,9 +47,13 @@ export function PunchItemForm({
       return;
     }
 
-    onSave(normalized);
-    setError('');
-    if (resetAfterSave) setFields(initialValues);
+    setSaving(true);
+    try {
+      await onSave(normalized);
+      setError('');
+      if (resetAfterSave) setFields(initialValues);
+    } catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not save item.'); }
+    finally { setSaving(false); }
   }
 
   return (
@@ -49,6 +61,7 @@ export function PunchItemForm({
       <label htmlFor={`${idPrefix}-title`}>Title</label>
       <input
         id={`${idPrefix}-title`}
+        autoFocus={autoFocus}
         value={fields.title}
         onChange={(event) => updateField('title', event.target.value)}
         maxLength={150}
@@ -64,21 +77,25 @@ export function PunchItemForm({
       />
       <label htmlFor={`${idPrefix}-room-location`}>Room / location (optional)</label>
       <input
+        list={`${idPrefix}-rooms`}
         id={`${idPrefix}-room-location`}
         value={fields.roomLocation}
         onChange={(event) => updateField('roomLocation', event.target.value)}
         maxLength={150}
       />
+      <datalist id={`${idPrefix}-rooms`}>{roomSuggestions.map(room=><option key={room} value={room} />)}</datalist>
       <label htmlFor={`${idPrefix}-category`}>Category (optional)</label>
       <input
+        list={`${idPrefix}-categories`}
         id={`${idPrefix}-category`}
         value={fields.category}
         onChange={(event) => updateField('category', event.target.value)}
         maxLength={60}
       />
+      <datalist id={`${idPrefix}-categories`}>{categorySuggestions.map(category=><option key={category} value={category} />)}</datalist>
       {error && <p className="punch-list-error" role="alert">{error}</p>}
       <div className="punch-list-actions">
-        <button type="submit">{submitLabel}</button>
+        <button className="primary" type="submit" disabled={saving}>{submitLabel}</button>
         {onCancel && (
           <button type="button" className="punch-list-secondary" onClick={onCancel}>
             Cancel

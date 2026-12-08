@@ -1,0 +1,5 @@
+.report-page { display: grid; gap: 1rem; }
+.report-preview canvas { display: block; width: min(100%, 760px); height: auto; margin: .8rem auto 0; border: 1px solid var(--line); background: white; }
+.report-preview { min-width: 0; }
+.report-download { background: var(--gold); border-color: #c58900; }
+.report-preview canvas[hidden] { display: none; }

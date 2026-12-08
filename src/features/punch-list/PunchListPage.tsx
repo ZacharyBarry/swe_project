@@ -1,186 +1,119 @@
-import { useEffect, useState } from 'react';
-import { filterPunchItems, filterValues, type PunchItemStatusFilter } from './filterPunchItems';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { emptyFilters, filterPunchItems, filterValues, unassignedFilter, type ItemFilters } from './filterPunchItems';
 import { PunchItemForm } from './PunchItemForm';
 import { PunchItemDetails } from './PunchItemDetails';
-import {
-  emptyPunchItemFields,
-  punchItemStatuses,
-  type PunchItem,
-  type PunchItemFields,
-  type PunchItemStatus,
-} from './punchItems';
-import './punchList.css';
+import { StatusLabel } from './StatusLabel';
+import type { PunchWorkflowActions } from './PunchItemWorkflow';
+import type { DrawingLocation, ItemLink } from '../drawings/issuePlacement';
+import { accountName } from '../../components/Avatar';
+import { demoDirectory } from '../demo/demoAuth';
+import { allowControl, demoActor, type DemoAccess } from '../demo/demoPermissions';
+import { emptyPunchItemFields, punchItemFilterStatuses, type Contractor, type PunchItem, type PunchItemFields, type PunchItemStatus } from './punchItems';
 
 type PunchListPageProps = {
+  demoAccess?: DemoAccess;
+  workflow?: PunchWorkflowActions;
+  selectedItemId: string | null;
+  onSelectItem: (id: string | null) => void;
   items: PunchItem[];
-  onAddItem: (fields: PunchItemFields) => void;
+  filters: ItemFilters;
+  onFiltersChange: (filters: ItemFilters) => void;
+  listScroll: RefObject<number>;
+  contractors: readonly Contractor[];
+  links: ItemLink[];
+  onShowDrawing: (location: DrawingLocation) => void;
+  loadPhoto?: (id:string, filename:string)=>Promise<File>;
+  onAddItem: (fields: PunchItemFields) => void | Promise<void>;
   onEditItem: (id: string, fields: PunchItemFields) => void;
   onAttachImage: (id: string, file: File) => void;
   onRemoveImage: (id: string, attachmentId: string) => void;
   onStatusChange: (id: string, status: PunchItemStatus) => void;
 };
 
-export function PunchListPage({
-  items,
-  onAddItem,
-  onEditItem,
-  onAttachImage,
-  onRemoveImage,
-  onStatusChange,
-}: PunchListPageProps) {
-  const [statusFilter, setStatusFilter] = useState<PunchItemStatusFilter>('All');
-  const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [locationFilter, setLocationFilter] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+export function PunchListPage({selectedItemId, onSelectItem, items, filters, onFiltersChange, listScroll,
+  contractors, links, onShowDrawing, onAddItem, ...details}: PunchListPageProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const lastRow = useRef<HTMLButtonElement | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const selected = items.find(item => item.id === selectedItemId);
+  const matching = filterPunchItems(items, filters.status, filters.search, filters.category, filters.roomLocation, filters.assignee);
+  const activeFilters = Object.entries(filters).filter(([key, value]) => key !== 'search' && value && value !== 'All').length;
+  const assignees = new Map(contractors.map(person => [person.id, person.name]));
+  if (filters.assignee && filters.assignee !== unassignedFilter && !assignees.has(filters.assignee)) {
+    const access = details.demoAccess;
+    const account = access?.user.role === 'owner' && demoDirectory.list().find(user => demoActor(user, access.projectId).id === filters.assignee);
+    if (account) assignees.set(filters.assignee, accountName(account));
+  }
+  for (const {assignee} of items) if (assignee) assignees.set(assignee.id, assignee.name);
+  const canAdd = allowControl(details.demoAccess, 'create-item');
 
-  useEffect(() => {
-    if (categoryFilter && !items.some((item) => item.category === categoryFilter)) {
-      setCategoryFilter('');
-    }
-    if (locationFilter && !items.some((item) => item.roomLocation === locationFilter)) {
-      setLocationFilter('');
-    }
-  }, [items, categoryFilter, locationFilter]);
+  useLayoutEffect(() => {
+    if (!selectedItemId) window.scrollTo(0, listScroll.current);
+  }, [selectedItemId, listScroll]);
 
-  const matchingItems = filterPunchItems(
-    items,
-    statusFilter,
-    search,
-    categoryFilter,
-    locationFilter
-  );
-  const selectedItem = items.find((item) => item.id === selectedId);
+  function closeAdd() {
+    dialog.current?.close();
+    setAdding(false);
+    addButton.current?.focus();
+  }
 
-  return (
-    <div className="punch-list">
-      <section className="punch-list-panel" aria-labelledby="new-item-heading">
-        <h2 id="new-item-heading">Add an item</h2>
-        <PunchItemForm
-          idPrefix="new-item"
-          initialValues={emptyPunchItemFields}
-          submitLabel="Add item"
-          onSave={onAddItem}
-          resetAfterSave
-        />
-      </section>
+  function setFilter<K extends keyof ItemFilters>(key: K, value: ItemFilters[K]) {
+    onFiltersChange({...filters, [key]: value});
+  }
 
-      <section className="punch-list-panel" aria-labelledby="items-heading">
-        <h2 id="items-heading">Items ({items.length})</h2>
-        <div className="punch-list-filters">
-          <label>
-            Filter by status
-            <select
-              value={statusFilter}
-              onChange={(event) =>
-                setStatusFilter(event.target.value as PunchItemStatusFilter)
-              }
-            >
-              <option value="All">All</option>
-              {punchItemStatuses.map((status) => (
-                <option key={status} value={status}>
-                  {status}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Search items
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Title or description"
-            />
-          </label>
-          <label>
-            Filter by category
-            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
-              <option value="">All categories</option>
-              {filterValues(items, 'category').map((category) => (
-                <option key={category} value={category}>{category}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Filter by room / location
-            <select value={locationFilter} onChange={(event) => setLocationFilter(event.target.value)}>
-              <option value="">All locations</option>
-              {filterValues(items, 'roomLocation').map((location) => (
-                <option key={location} value={location}>{location}</option>
-              ))}
-            </select>
-          </label>
+  return <>
+    <div className="section-head"><h1>Punch List</h1><div className="actions">
+      {allowControl(details.demoAccess, 'export-report') && <a className="button" href="#reports">Reports</a>}
+      {canAdd && <button ref={addButton} type="button" className="primary" onClick={() => {setAdding(true); dialog.current?.showModal();}}>Add item</button>}
+    </div></div>
+    <dialog ref={dialog} aria-labelledby="add-item-heading" onCancel={event => {event.preventDefault(); closeAdd();}}>
+      <h2 id="add-item-heading">Add item</h2>
+      {adding && <PunchItemForm idPrefix="new-item" initialValues={emptyPunchItemFields} submitLabel="Add item" autoFocus
+        roomSuggestions={filterValues(items,'roomLocation')} categorySuggestions={filterValues(items,'category')}
+        onSave={async fields => {await onAddItem(fields); closeAdd();}} onCancel={closeAdd} />}
+    </dialog>
+    <div className={'item-layout' + (selected ? ' item-selected' : '')}>
+      <section className="panel item-list" aria-label="Punch-list results">
+        <div className="filter-search">
+          <label>Search items<input type="search" value={filters.search} onChange={event => setFilter('search', event.target.value)} placeholder="Title or description" /></label>
+          <button className="mobile-filter" type="button" aria-expanded={showFilters} aria-controls="item-filters" onClick={() => setShowFilters(!showFilters)}>Filters{activeFilters ? ' (' + activeFilters + ')' : ''}</button>
         </div>
-        <p className="punch-list-count" role="status">
-          {matchingItems.length} matching {matchingItems.length === 1 ? 'item' : 'items'}
-        </p>
-        {items.length === 0 ? (
-          <p className="punch-list-empty">No items yet. Add one using the form.</p>
-        ) : matchingItems.length === 0 ? (
-          <p className="punch-list-empty">No items match your filters.</p>
-        ) : (
-          <ul className="punch-list-items">
-            {matchingItems.map((item) => (
-              <li key={item.id} className="punch-list-item">
-                <div>
-                  <h3>{item.title}</h3>
-                  <p>{item.description}</p>
-                  <p className="punch-list-item-meta">
-                    {item.roomLocation || 'No location'} · {item.category || 'No category'}
-                  </p>
-                  <button
-                    type="button"
-                    className="punch-list-view"
-                    onClick={() => setSelectedId(item.id)}
-                    aria-label={`View details for ${item.title}`}
-                  >
-                    View details
-                  </button>
-                </div>
-                <label>
-                  Status
-                  <select
-                    value={item.status}
-                    onChange={(event) =>
-                      onStatusChange(
-                        item.id,
-                        event.target.value as PunchItemStatus
-                      )
-                    }
-                  >
-                    {punchItemStatuses.map((status) => (
-                      <option key={status} value={status}>
-                        {status}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div id="item-filters" className={'filter-grid' + (showFilters ? ' filter-open' : '')}>
+          <label>Status<select value={filters.status} onChange={event => setFilter('status', event.target.value as ItemFilters['status'])}>
+            <option>All</option><option value="Active">Active issues</option>{punchItemFilterStatuses.map(status => <option key={status}>{status}</option>)}
+          </select></label>
+          <label>Assignee<select value={filters.assignee} onChange={event => setFilter('assignee', event.target.value)}>
+            <option value="">All assignees</option><option value={unassignedFilter}>Unassigned</option>
+            {[...assignees].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select></label>
+          <label>Category<select value={filters.category} onChange={event => setFilter('category', event.target.value)}>
+            <option value="">All categories</option>{filterValues(items, 'category').map(category => <option key={category}>{category}</option>)}
+          </select></label>
+          <label>Location<select value={filters.roomLocation} onChange={event => setFilter('roomLocation', event.target.value)}>
+            <option value="">All locations</option>{filterValues(items, 'roomLocation').map(location => <option key={location}>{location}</option>)}
+          </select></label>
+        </div>
+        <div className="list-summary"><span role="status">{matching.length} of {items.length} items</span>
+          {(activeFilters > 0 || filters.search) && <button type="button" className="text-button" onClick={() => onFiltersChange(emptyFilters)}>Clear filters</button>}
+        </div>
+        {matching.length ? <ul className="rows">{matching.map(item => <li key={item.id}>
+          <button className="item-row" type="button" aria-pressed={item.id === selectedItemId} onClick={event => {
+            listScroll.current = window.scrollY;
+            lastRow.current = event.currentTarget;
+            onSelectItem(item.id);
+          }}><span><strong>{item.title}</strong><small>{[item.roomLocation, item.category, item.assignee?.name].filter(Boolean).join(' · ') || 'Unassigned'}</small></span>
+            <StatusLabel status={item.status} /></button>
+        </li>)}</ul> : <p className="muted">{items.length ? 'No items match these filters.' : 'No punch-list items yet.'}</p>}
       </section>
-      {selectedItem ? (
-        <PunchItemDetails
-          key={selectedItem.id}
-          item={selectedItem}
-          onEditItem={onEditItem}
-          onAttachImage={onAttachImage}
-          onRemoveImage={onRemoveImage}
-          onStatusChange={onStatusChange}
-        />
-      ) : (
-        <section className="punch-list-panel" aria-labelledby="item-details-heading">
-          <h2 id="item-details-heading">Item details</h2>
-          <p className="punch-list-empty">
-            {items.length === 0
-              ? 'Add an item to see its details here.'
-              : 'Select an item to see its details here.'}
-          </p>
-        </section>
-      )}
-      <p className="punch-list-note">Items are kept only until this page is refreshed.</p>
+      {selected && <aside className="item-detail-shell">
+        <div className="detail-tools"><button type="button" onClick={() => {
+          onSelectItem(null);
+          requestAnimationFrame(() => lastRow.current?.focus({preventScroll:true}));
+        }}>Back to items</button></div>
+        <PunchItemDetails key={selected.id} {...details} item={selected} locations={links.filter(link => link.itemId === selected.id)} onShowDrawing={onShowDrawing} />
+      </aside>}
     </div>
-  );
+  </>;
 }

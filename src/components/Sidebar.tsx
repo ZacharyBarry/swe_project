@@ -1,8 +1,8 @@
 import { pages, type Page } from '../navigation';
 
-type SidebarProps = { currentPage: Page; projectName?: string };
+type SidebarProps = { currentPage: Page; projectName?: string; canExportReports?: boolean };
 
-export function Sidebar({ currentPage, projectName }: SidebarProps) {
+export function Sidebar({ currentPage, projectName, canExportReports = true }: SidebarProps) {
   return (
     <aside className="sidebar">
       <a className="brand" href="#projects">
@@ -18,7 +18,7 @@ export function Sidebar({ currentPage, projectName }: SidebarProps) {
         </div>
       </div>
       <nav aria-label="Project navigation">
-        {pages.filter(page => projectName || page.id === 'projects').map((page) => (
+        {pages.filter(page => (projectName || page.id === 'projects') && (page.id !== 'reports' || canExportReports)).map((page) => (
           <a
             key={page.id}
             href={'#' + page.id}

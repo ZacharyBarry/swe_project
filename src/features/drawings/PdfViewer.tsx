@@ -6,12 +6,20 @@ import {
 } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { StampPage } from './StampPage';
+import type { StampClient } from './stampApi';
+import type { DrawingLocation, PlacementSession } from './issuePlacement';
+import type { StampItemLinks } from './stampItemLinks';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange }: { file: File; sheetId?: string | null; disabled?: boolean; onBusyChange: (busy: boolean) => void }) {
+export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange, stampClient, temporary = false, itemLinks, canWriteStamps = true, placement, target, onDraftChange, maySwitch, awaitSheet }: {
+  awaitSheet?: () => Promise<{id:string}>;
+  file: File; sheetId?: string | null; disabled?: boolean; onBusyChange: (busy: boolean) => void; stampClient?: StampClient; temporary?: boolean;
+  itemLinks?: StampItemLinks; canWriteStamps?: boolean; placement: PlacementSession; target?: DrawingLocation;
+  onDraftChange: (dirty: boolean) => void; maySwitch: () => boolean;
+}) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
-  const [pageNumber, setPageNumber] = useState(1);
+  const [pageNumber, setPageNumber] = useState(target?.page ?? 1);
   const [error, setError] = useState('');
   const [zoom, setZoom] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -43,54 +51,32 @@ export function PdfViewer({ file, sheetId = null, disabled = false, onBusyChange
     };
   }, [file]);
 
-  return (
-    <div className="pdf-viewer">
-      <div className="pdf-toolbar">
-        <span className="pdf-filename" title={file.name}>
-          {file.name}
-        </span>
-        {pdf && (
-          <div className="pdf-pagination" aria-label="PDF pages">
-            <button
-              type="button"
-              disabled={disabled || busy || pageNumber === 1}
-              onClick={() => setPageNumber(pageNumber - 1)}
-            >
-              Previous
-            </button>
-            <span aria-live="polite">
-              Page {pageNumber} of {pdf.numPages}
-            </span>
-            <button
-              type="button"
-              disabled={disabled || busy || pageNumber === pdf.numPages}
-              onClick={() => setPageNumber(pageNumber + 1)}
-            >
-              Next
-            </button>
-          </div>
-        )}
-      </div>
-      {pdf && <div className="pdf-zoom" aria-label="Drawing zoom">
-        <button type="button" disabled={zoom <= .5} onClick={() => setZoom(z => Math.max(.5, z - .25))}>Zoom out</button>
-        <span aria-live="polite">{Math.round(zoom * 100)}% of fitted width</span>
-        <button type="button" disabled={zoom >= 3} onClick={() => setZoom(z => Math.min(3, z + .25))}>Zoom in</button>
-        <button type="button" onClick={() => setZoom(1)}>Fit width</button>
-      </div>}
-      {error ? (
-        <p className="drawing-error" role="alert">
-          {error}
-        </p>
-      ) : pdf ? (
-        <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom} disabled={disabled} onBusyChange={setBusy} />
-      ) : (
-        <p className="drawing-message" role="status">
-          Opening PDF...
-        </p>
-      )}
-      <p className="drawing-note">
-        {sheetId ? 'This drawing is saved. Reopen it from Saved drawings.' : 'Preview only. Use Save drawing to keep this PDF after refreshing.'}
-      </p>
+  function changePage(number: number) {
+    if (!maySwitch()) return;
+    onDraftChange(false);
+    setPageNumber(number);
+  }
+
+  const tools = pdf && <>
+    <div role="group" aria-label="PDF pages" className="tool-group">
+      <button type="button" aria-label="Previous page" disabled={disabled || busy || pageNumber === 1} onClick={() => changePage(pageNumber - 1)}>‹</button>
+      <span aria-live="polite" className="toolbar-value">{pageNumber} / {pdf.numPages}</span>
+      <button type="button" aria-label="Next page" disabled={disabled || busy || pageNumber === pdf.numPages} onClick={() => changePage(pageNumber + 1)}>›</button>
     </div>
-  );
+    <div role="group" aria-label="Drawing zoom" className="tool-group">
+      <button type="button" aria-label="Zoom out" disabled={zoom <= .5} onClick={() => setZoom(z => Math.max(.5, z - .25))}>−</button>
+      <span aria-live="polite" className="toolbar-value">{Math.round(zoom * 100)}%</span>
+      <button type="button" aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom(z => Math.min(3, z + .25))}>+</button>
+      <button type="button" onClick={() => setZoom(1)}>Fit width</button>
+    </div>
+  </>;
+
+  return <div className="pdf-viewer">
+    <h2 className="pdf-filename" title={file.name}>{file.name}</h2>
+    {error ? <p className="error" role="alert">{error}</p> : pdf ?
+      <StampPage key={pageNumber} pdf={pdf} pageNumber={pageNumber} sheetId={sheetId} zoom={zoom} onZoomChange={setZoom}
+        disabled={disabled} onBusyChange={setBusy} stampClient={stampClient} temporary={temporary} itemLinks={itemLinks} canWriteStamps={canWriteStamps}
+        toolbar={tools} placement={placement} awaitSheet={awaitSheet} focusStampId={target?.page === pageNumber ? target.stampId : undefined} initialPlacement={target?.page === pageNumber && target.placeIssue} onDraftChange={onDraftChange} />
+      : <p role="status">Opening PDF…</p>}
+  </div>;
 }
