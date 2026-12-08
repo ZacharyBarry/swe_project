@@ -1,6 +1,8 @@
 # swe_project
 Project
 
+For Google sign-in, persistent project data, and Vercel setup, see [Deploy UMBC Punch List](DEPLOYMENT.md). The following local demo uses simulated accounts.
+
 ## Local PDF viewer
 
 Open Drawings and choose a PDF from your computer. Use Previous and Next for multipage files. PDF.js renders the pages locally; choose Save drawing to upload it after configuring Supabase. Saved PDFs can be reopened from Saved drawings after refreshing. Password-protected files are not supported yet.

@@ -10,6 +10,7 @@ import type { DrawingLocation, PlacementSession } from './issuePlacement';
 import type { PunchItem } from '../punch-list/punchItems';
 import './drawings.css';
 import { checkResponse, listProjectSheets, type Sheet } from './projectSheets';
+import { downloadFile, hostedMode, uploadFile } from '../../hostedApi';
 import { sampleDrawingUrl } from '../projects/sampleProject';
 
 
@@ -39,7 +40,7 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
     getLink: stampId => placement.links[stampId]?.itemId ?? null,
     setLink: (stampId, itemId, page = 1) => {
       if (itemId && !items.some(item => item.id === itemId)) throw new Error('Choose an item in this project.');
-      placement.remember(stampId, itemId ? {stampId, itemId, page, sheetId} : null);
+      return placement.remember(stampId, itemId ? {stampId, itemId, page, sheetId} : null);
     },
     onViewItem: onViewLinkedItem,
   } : undefined;
@@ -71,6 +72,7 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
     try {
       let sheet: Sheet;
       if (demo) sheet = await demo.save(file);
+      else if (hostedMode) sheet = await uploadFile<Sheet>('drawing',file,{projectId});
       else {
         const response = await checkResponse(await fetch(`/api/sheets?projectId=${projectId}&filename=${encodeURIComponent(file.name)}`, {
           method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file,
@@ -89,6 +91,7 @@ export function DrawingsPage({ projectId, items, placement, target, onDraftChang
     setBusy(true); setError(''); setMessage('');
     try {
       if (demo) setFile(await demo.open(sheet.id));
+      else if (hostedMode) setFile(await downloadFile(`/api/sheets/${sheet.id}/file?projectId=${projectId}`,sheet.filename));
       else {
         const response = await checkResponse(await fetch(`/api/sheets/${sheet.id}/file?projectId=${projectId}`));
         setFile(new File([await response.blob()], sheet.filename, { type: 'application/pdf' }));

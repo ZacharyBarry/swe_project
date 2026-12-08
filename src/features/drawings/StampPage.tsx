@@ -178,11 +178,11 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
       if (createsItem) {
         const pending = placement.pending.get(recoveryKey) ?? {draft, fields: cleanFields, itemId: crypto.randomUUID()};
         placement.pending.set(recoveryKey, pending);
-        saved = await savePlacedIssue(pending, sheetId, pageNumber, saveStamp, placement.commit);
+        saved = await savePlacedIssue(pending, sheetId, pageNumber, saveStamp, placement.commit, placement.atomic);
         placement.pending.delete(recoveryKey);
       } else {
         saved = await saveStamp(sheetId, pageNumber, draft);
-        if (!draft.original && mode === 'existing') itemLinks?.setLink(saved.id, existingId, pageNumber);
+        if (!draft.original && mode === 'existing') await itemLinks?.setLink(saved.id, existingId, pageNumber);
       }
       setStamps(rows => [...rows.filter(stamp => stamp.id !== saved.id), saved].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)));
       setSelectedId(saved.id); setDraft(null); setPlacing(false); setFields(emptyPunchItemFields);
@@ -201,7 +201,8 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
     setBusy(true); setError(''); setMessage('');
     try {
       await removeStamp(sheetId, selected);
-      itemLinks?.setLink(selected.id, null, pageNumber);
+      if (placement.changed) await placement.changed();
+      else await itemLinks?.setLink(selected.id, null, pageNumber);
       setStamps(rows => rows.filter(s => s.id !== selected.id));
       setSelectedId(null); setConfirmDelete(false); setMessage('Stamp deleted.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Delete was not confirmed. Reload stamps.'); }
@@ -278,7 +279,7 @@ export function StampPage({ pdf, pageNumber, sheetId, zoom, onZoomChange, disabl
     {draft && <aside className="stamp-editor panel" aria-labelledby="stamp-editor-title">
       <form onSubmit={event => {event.preventDefault(); void save();}}>
         <h2 id="stamp-editor-title">{draft.original ? 'Edit stamp' : mode === 'issue' ? 'New punch-list issue' : mode === 'existing' ? 'Link existing item' : 'New stamp'}</h2>
-        {mode === 'issue' && !draft.original && <p className="muted">{temporary ? 'The stamp, item, and link stay in this demo session.' : 'The stamp saves to the drawing. The item and link stay until this tab refreshes.'}</p>}
+        {mode === 'issue' && !draft.original && <p className="muted">{temporary ? 'The stamp, item, and link stay in this demo session.' : placement.atomic ? 'The stamp and linked item save together in this project.' : 'The stamp saves to the drawing. The item and link stay until this tab refreshes.'}</p>}
         <fieldset disabled={busy || Boolean(draft.attempted)} className="stack">
           {mode === 'issue' && !draft.original && <>
             <label>Title<input autoFocus required maxLength={150} value={fields.title} onChange={event => editField('title', event.target.value)} /></label>

@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { localDemoMode, localProjects } from './localDemoProjects';
 import { demoSession } from '../demo/demoAuth';
 import { createDemoProjectRequest } from '../demo/demoActions';
+import { apiFetch } from '../../hostedApi';
+import type { DemoRole } from '../demo/demoAuth';
 const demoProjectRequest = createDemoProjectRequest(localProjects, demoSession);
-export type Project = { id: string; name: string };
+export type Project = { id: string; name: string; role?: DemoRole };
 export async function projectRequest(path = '', method = 'GET', name?: string) {
   if (localDemoMode) return demoProjectRequest(path, method, name);
-  const response = await fetch('/api/projects' + path, {
+  const response = await apiFetch('/api/projects' + path, {
     method, headers: { 'Content-Type': 'application/json' },
     body: name === undefined ? undefined : JSON.stringify({ name }),
   });
@@ -16,8 +18,8 @@ export async function projectRequest(path = '', method = 'GET', name?: string) {
   }
   return response.status === 204 ? null : response.json();
 }
-export function ProjectsPage({ onOpen, canManage = true, projects, setProjects }: {
-  onOpen: (project: Project) => void; canManage?: boolean; projects: Project[]; setProjects: React.Dispatch<React.SetStateAction<Project[]>>;
+export function ProjectsPage({ onOpen, canManage = true, projects, setProjects, hosted = false }: {
+  onOpen: (project: Project) => void; canManage?: boolean; hosted?: boolean; projects: Project[]; setProjects: React.Dispatch<React.SetStateAction<Project[]>>;
 }) {
   const [editing, setEditing] = useState<Project | null>(null);
   const [name, setName] = useState('');
@@ -35,7 +37,7 @@ export function ProjectsPage({ onOpen, canManage = true, projects, setProjects }
   useEffect(() => { void load(); }, []);
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!canManage) { setError('Only the demo Admin/Owner can manage projects.'); return; }
+    if (editing ? (hosted ? editing.role !== 'owner' : !canManage) : !canManage) return;
     if (!name.trim()) { setError('Enter a project name.'); return; }
     setBusy(true); setError(''); setMessage('');
     try {
@@ -46,7 +48,7 @@ export function ProjectsPage({ onOpen, canManage = true, projects, setProjects }
     finally { setBusy(false); }
   }
   async function remove(project: Project) {
-    if (!canManage) { setError('Only the demo Admin/Owner can manage projects.'); return; }
+    if (hosted ? project.role !== 'owner' : !canManage) return;
     if (!window.confirm('Delete "' + project.name + '"? This cannot be undone. Any temporary punch-list items will be lost.')) return;
     setBusy(true); setError(''); setMessage('');
     try {
@@ -64,7 +66,7 @@ export function ProjectsPage({ onOpen, canManage = true, projects, setProjects }
 
   return <section>
     <div className="section-head"><h1>Projects</h1>{canManage && <button type="button" className="primary" onClick={() => show(null)} disabled={loading || busy}>New project</button>}</div>
-    {canManage && <dialog ref={dialog} aria-labelledby="project-dialog-title" onCancel={event => {if (busy) event.preventDefault();}}>
+    {(canManage || hosted) && <dialog ref={dialog} aria-labelledby="project-dialog-title" onCancel={event => {if (busy) event.preventDefault();}}>
       <h2 id="project-dialog-title">{editing ? 'Rename project' : 'New project'}</h2>
       <form className="stack" onSubmit={save}>
         <label>Project name<input id="project-name-input" value={name} onChange={event => setName(event.target.value)} autoFocus maxLength={100} required disabled={busy} /></label>
@@ -77,11 +79,11 @@ export function ProjectsPage({ onOpen, canManage = true, projects, setProjects }
     {message && <p role="status">{message}</p>}
     <section className="panel" aria-label="Project list">
       {loading ? <p role="status">Loading projects…</p> : !error && projects.length === 0 && <p className="muted">{canManage ? 'Create a project to get started.' : 'No projects are available.'}</p>}
-      {!canManage && <p className="muted">Only Admin/Owner can create, rename or delete projects.</p>}
+      {!canManage && !hosted && <p className="muted">Only Admin/Owner can create, rename or delete projects.</p>}
       <ul className="rows">{projects.map(project => <li className="project-row" key={project.id}>
         <h2>{project.name}</h2>
         <div className="actions"><button disabled={busy} onClick={() => onOpen(project)}>Open project</button>
-        {canManage && <details className="menu"><summary aria-label={'Actions for ' + project.name}>More</summary>
+        {(hosted ? project.role === 'owner' : canManage) && <details className="menu"><summary aria-label={'Actions for ' + project.name}>More</summary>
           <div className="menu-panel">
             <button disabled={busy} onClick={event => {event.currentTarget.closest('details')?.removeAttribute('open'); show(project);}}>Rename</button>
             <button className="danger" disabled={busy} onClick={event => {event.currentTarget.closest('details')?.removeAttribute('open'); void remove(project);}}>Delete</button>

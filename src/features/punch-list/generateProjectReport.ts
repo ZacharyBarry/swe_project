@@ -133,17 +133,20 @@ export async function generateProjectReport(
     if (!item.attachments.length) text('No photos attached.', 10, regular, MUTED);
     for (const attachment of item.attachments) {
       ensure(42);
-      text(attachment.file.name, 10, regular, MUTED);
+      const filename = attachment.file?.name ?? attachment.filename ?? 'Photo';
+      text(filename, 10, regular, MUTED);
       // Only image failures are recoverable. Text/layout failures must surface to
       // the caller, rather than silently dropping any item content.
       let image;
       try {
-        const bytes = await attachment.file.arrayBuffer();
-        if (attachment.file.type === 'image/png') image = await pdf.embedPng(bytes);
-        else if (attachment.file.type === 'image/jpeg') image = await pdf.embedJpg(bytes);
+        const file = attachment.file ?? await attachment.load?.();
+        if (!file) throw new Error('Photo unavailable.');
+        const bytes = await file.arrayBuffer();
+        if (file.type === 'image/png') image = await pdf.embedPng(bytes);
+        else if (file.type === 'image/jpeg') image = await pdf.embedJpg(bytes);
         else throw new Error('Unsupported image type');
       } catch {
-        warnings.push(`Item ${index + 1}: could not include photo "${attachment.file.name}".`);
+        warnings.push(`Item ${index + 1}: could not include photo "${filename}".`);
         text('Photo unavailable. The attachment could not be read.', 10, regular, MUTED);
       }
       if (image) {

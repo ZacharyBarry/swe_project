@@ -4,6 +4,9 @@ import { ProjectsPage, projectRequest, type Project } from './features/projects/
 import { localDemoMode } from './features/projects/localDemoProjects';
 import { ProjectOverview, type ListTarget } from './features/projects/ProjectOverview';
 import { sampleProject, seedExample } from './features/projects/sampleProject';
+import { HostedUsers } from './features/projects/HostedUsers';
+import { api, downloadFile, uploadFile, type HostedMember, type HostedState } from './hostedApi';
+import type { Stamp } from './features/drawings/stampApi';
 import { ProjectUsers } from './features/projects/ProjectUsers';
 import { DemoLogin } from './features/demo/DemoLogin';
 import { demoDirectory, demoSession, type DemoUser } from './features/demo/demoAuth';
@@ -100,8 +103,15 @@ export function App() {
     update={change => setProjects(previous => ({...previous, [project.id]: change(previous[project.id] ?? emptyProject)}))} />;
 }
 
-function ProjectWorkspace({ project, accounts, projects, onSwitchProject, demoUser, onLogout, onHome, state, pending, isCurrent, update }: {
+type HostedWorkspace = {
+  user:DemoUser; members:HostedMember[]; changeAvatar:(image?:string)=>Promise<void>;
+  command:<T>(operation:string,data:object)=>Promise<T>; refresh:()=>Promise<void>;
+  loadPhoto:(id:string,filename:string)=>Promise<File>; error:string;
+};
+
+export function ProjectWorkspace({ project, accounts, projects, onSwitchProject, demoUser, onLogout, onHome, state, pending, isCurrent, update, hosted }: {
   project: Project; accounts: readonly DemoUser[]; projects: Project[]; onSwitchProject: (project: Project) => void; demoUser?: DemoUser; onLogout: () => void; onHome: () => void; state: ProjectState;
+  hosted?: HostedWorkspace;
   pending: Map<string, PendingIssue>; isCurrent: () => boolean; update: (change: (state: ProjectState) => ProjectState) => void;
 }) {
   const [page, setPage] = useState<Page>(readPage);
@@ -115,9 +125,11 @@ function ProjectWorkspace({ project, accounts, projects, onSwitchProject, demoUs
     [state.items, project.id, accounts, demoUser]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
-  const access = demoUser ? {user: demoUser, projectId: project.id} : undefined;
-  const contractors = useMemo(() => demoUser ? projectContractors(project.id, accounts) : [], [demoUser, project.id, accounts]);
-  const approver = useMemo(() => demoUser ? demoApprover(project.id) : null, [demoUser, project.id]);
+  const user = hosted?.user ?? demoUser;
+  const access = user ? {user, projectId: project.id, hosted:Boolean(hosted)} : undefined;
+  const contractors = hosted ? hosted.members.flatMap(person => person.id && person.role==='contractor' ? [{id:person.id,name:person.name}] : []) :
+    demoUser ? projectContractors(project.id,accounts) : [];
+  const approver = hosted ? {id:hosted.user.id,name:'the project owner'} : demoUser ? demoApprover(project.id) : null;
   const canExport = allowControl(access, 'export-report');
   const canCreate = allowControl(access, 'create-item');
   const revision = demoSession.getRevision();
@@ -130,6 +142,13 @@ function ProjectWorkspace({ project, accounts, projects, onSwitchProject, demoUs
     itemsRef.current = next;
     setItems(next);
   }, () => projectContractors(project.id, demoDirectory.list()));
+
+  function version(itemId:string) {
+    return items.find(item=>item.id===itemId)?.version;
+  }
+  function hostedChange(action:string,itemId:string,fields:object = {}) {
+    return hosted?.command<void>(action,{itemId,version:version(itemId),...fields});
+  }
 
   function allowLeave() {
     return !draftWarning || window.confirm('Leave this drawing? Unsaved issue details will be discarded.');
@@ -167,7 +186,12 @@ function ProjectWorkspace({ project, accounts, projects, onSwitchProject, demoUs
 
   const placement: PlacementSession = {
     pending, links, canCreate,
+    atomic: hosted ? (draft, sheetId, page, itemId, fields) => hosted.command<Stamp>('place',{
+      ...fields, itemId, sheetId, page, stampId:draft.id, typeId:draft.stamp_type_id, x:draft.x_coordinate, y:draft.y_coordinate,
+    }) : undefined,
+    changed: hosted?.refresh,
     remember(id, link) {
+      if (hosted) return hosted.command<void>('link',{stampId:id,itemId:link?.itemId ?? null});
       if (demoUser) requireDemoPermission(demoSession.requireUser(), 'write-stamp', project.id);
       update(previous => {
         const links = {...previous.links};
@@ -190,38 +214,47 @@ function ProjectWorkspace({ project, accounts, projects, onSwitchProject, demoUs
     },
   };
 
-  return <WorkspaceShell page={page} project={project} projects={projects} onSwitchProject={next => { if (allowLeave()) onSwitchProject(next); }} user={demoUser} onLogout={() => { if (allowLeave()) onLogout(); }} canExport={canExport}>
+  return <WorkspaceShell page={page} project={project} projects={projects} onSwitchProject={next => { if (allowLeave()) onSwitchProject(next); }} user={user} onChangeAvatar={hosted?.changeAvatar} onLogout={() => { if (allowLeave()) onLogout(); }} canExport={canExport}>
+    {hosted?.error && <p className="error" role="alert">{hosted.error} <button onClick={() => void hosted.refresh().catch(() => {})}>Retry</button></p>}
     <Suspense fallback={<p role="status">Loading workspace…</p>}>
-      {page === 'overview' && <ProjectOverview project={project} items={items} role={demoUser?.role}
-        contractorId={demoUser?.role === 'contractor' ? demoActor(demoUser, project.id).id : undefined}
+      {page === 'overview' && <ProjectOverview project={project} items={items} role={user?.role}
+        contractorId={user?.role === 'contractor' ? (hosted ? user.id : demoActor(user, project.id).id) : undefined}
         canUpload={allowControl(access, 'upload-drawing')} onList={openList} onDrawing={(sheet, placeIssue) => {
           setDrawingTarget(sheet ? {sheetId: sheet.id, page: 1, placeIssue} : undefined);
           window.location.hash = 'drawings';
         }} />}
-      {page === 'users' && (demoUser?.role === 'owner' ? <ProjectUsers projectId={project.id} items={items} accounts={accounts} onAssign={actions.assign}
+      {page === 'users' && (hosted && user?.role==='owner' ? <HostedUsers members={hosted.members} items={items} command={hosted.command} /> : demoUser?.role === 'owner' ? <ProjectUsers projectId={project.id} items={items} accounts={accounts} onAssign={actions.assign}
         onAssigned={assignee => openList({assignee})} /> : <section className="panel"><h1>Users</h1><p>Access requires a demo owner account.</p><a href="#overview">Back to dashboard</a></section>)}
       {page === 'drawings' && <DrawingsPage projectId={project.id} demoAccess={access} items={items} placement={placement}
         target={drawingTarget} onDraftChange={setDraftWarning} onViewLinkedItem={id => {
           if (allowLeave() && items.some(item => item.id === id)) openList({itemId: id});
         }} />}
       {page === 'reports' && (canExport
-        ? <><h1>Reports</h1><ReportPage project={project} items={items} beforeGenerate={demoUser ? () => requireDemoPermission(demoSession.requireUser(), 'export-report', project.id) : undefined} /></>
+        ? <><h1>Reports</h1><ReportPage project={project} items={items} loadItems={hosted ? async () => {
+          const snapshot = await api<HostedState>('/api/projects/'+project.id+'/workspace?report=1');
+          return snapshot.items.map(item => ({...item, attachments:item.attachments.map(file => ({...file,
+            load: () => downloadFile('/api/projects/'+project.id+'/photos/'+file.id,file.filename ?? 'Photo'),
+          }))}));
+        } : undefined} beforeGenerate={demoUser ? () => requireDemoPermission(demoSession.requireUser(), 'export-report', project.id) : undefined} /></>
         : <section className="panel"><h1>Reports</h1><p>Report export is unavailable for contractors.</p><a href="#punch-list">Back to Punch List</a></section>)}
       {page === 'punch-list' && <PunchListPage selectedItemId={selectedItemId} onSelectItem={setSelectedItemId}
         items={items} filters={filters} onFiltersChange={setFilters} listScroll={listScroll} demoAccess={access} contractors={contractors}
-        links={Object.values(links)} onShowDrawing={target => {setDrawingTarget(target); window.location.hash = 'drawings';}}
-        workflow={approver && demoUser ? {
-          contractors, activeAuthor: demoActor(demoUser, project.id), approver,
-          onAssign: actions.assign, onComment: actions.comment, onApprove: actions.approve,
+        loadPhoto={hosted?.loadPhoto} links={Object.values(links)} onShowDrawing={target => {setDrawingTarget(target); window.location.hash = 'drawings';}}
+        workflow={approver && user ? {
+          contractors, activeAuthor: hosted ? user : demoActor(user, project.id), approver,
+          onAssign: hosted ? (id, assignee) => hostedChange('assign',id,{assignee}) : actions.assign,
+          onComment: hosted ? (id, text) => hostedChange('comment',id,{text}) : actions.comment,
+          onApprove: hosted ? id => hostedChange('approve',id) : actions.approve,
+          simulated: !hosted,
           canAssign: allowControl(access, 'assign-item'),
           canComment: item => allowControl(access, 'document-item', item),
           canApprove: item => allowControl(access, 'approve-item', item),
         } : undefined}
-        onAddItem={fields => { if (demoUser) actions.add(fields); else setItems(rows => [...rows, createPunchItem(crypto.randomUUID(), fields)]); }}
-        onEditItem={(id, fields) => { if (demoUser) actions.edit(id, fields); else setItems(rows => updatePunchItemFields(rows, id, fields)); }}
-        onAttachImage={(id, file) => { if (demoUser) actions.attach(id, file); else setItems(rows => addPunchItemAttachment(rows, id, {id: crypto.randomUUID(), file})); }}
-        onRemoveImage={(id, attachment) => { if (demoUser) actions.removePhoto(id, attachment); else setItems(rows => removePunchItemAttachment(rows, id, attachment)); }}
-        onStatusChange={(id, status) => { if (demoUser) actions.status(id, status); else setItems(rows => changePunchItemStatus(rows, id, status)); }} />}
+        onAddItem={fields => { if (hosted) return hostedChange('create',crypto.randomUUID(),fields); if (demoUser) actions.add(fields); else setItems(rows => [...rows, createPunchItem(crypto.randomUUID(), fields)]); }}
+        onEditItem={(id, fields) => { if (hosted) return hostedChange('edit',id,fields); if (demoUser) actions.edit(id, fields); else setItems(rows => updatePunchItemFields(rows, id, fields)); }}
+        onAttachImage={async (id, file) => { if (hosted) { await uploadFile('attachment',file,{projectId:project.id,itemId:id,version:version(id)}); await hosted.refresh(); return; } if (demoUser) actions.attach(id, file); else setItems(rows => addPunchItemAttachment(rows, id, {id: crypto.randomUUID(), file})); }}
+        onRemoveImage={(id, attachment) => { if (hosted) return hostedChange('remove-file',id,{uploadId:attachment}); if (demoUser) actions.removePhoto(id, attachment); else setItems(rows => removePunchItemAttachment(rows, id, attachment)); }}
+        onStatusChange={(id, status) => { if (hosted) return hostedChange('status',id,{status}); if (demoUser) actions.status(id, status); else setItems(rows => changePunchItemStatus(rows, id, status)); }} />}
     </Suspense>
   </WorkspaceShell>;
 }

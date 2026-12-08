@@ -1,3 +1,4 @@
+import { apiFetch } from '../../hostedApi';
 import type { Position } from './stampCoordinates';
 export const COORDINATE_SPACE = 'pdf-page-top-left-v1';
 export type StampType = { id: string; name: string; icon: string };
@@ -10,7 +11,7 @@ export class RequestError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, options);
+  const response = await apiFetch(url, options);
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     throw new RequestError(data?.error ?? 'The request failed. Check the backend and try again.', response.status);

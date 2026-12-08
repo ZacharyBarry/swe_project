@@ -16,7 +16,9 @@ export type PunchItemFields = {
 
 export type PunchItemAttachment = {
   id: string;
-  file: File;
+  file?: File;
+  filename?: string;
+  load?: () => Promise<File>;
 };
 
 export type Contractor = { id: string; name: string };
@@ -25,6 +27,7 @@ export type PunchComment = { id: string; text: string; author: WorkflowUser; cre
 export type CompletionApproval = { approvedBy: WorkflowUser; approvedAt: string; simulated: boolean };
 
 export type PunchItem = PunchItemFields & {
+  version?: number;
   id: string;
   status: PunchItemStatus;
   attachments: PunchItemAttachment[];

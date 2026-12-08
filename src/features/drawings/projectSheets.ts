@@ -1,6 +1,8 @@
 import { localDemoMode } from '../projects/localDemoProjects';
 import { localDrawingStore } from './localDemoDrawings';
 
+import { apiFetch } from '../../hostedApi';
+
 export type Sheet = { id: string; filename: string; created_at: string };
 
 export async function checkResponse(response: Response) {
@@ -13,6 +15,6 @@ export async function checkResponse(response: Response) {
 
 export async function listProjectSheets(projectId: string, signal: AbortSignal): Promise<Sheet[]> {
   if (localDemoMode) return localDrawingStore.forProject(projectId).list();
-  const response = await checkResponse(await fetch('/api/sheets?projectId=' + encodeURIComponent(projectId), {signal}));
+  const response = await checkResponse(await apiFetch('/api/sheets?projectId=' + encodeURIComponent(projectId), {signal}));
   return response.json();
 }

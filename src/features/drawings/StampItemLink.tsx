@@ -6,11 +6,11 @@ export function StampItemLink({ stampId, page = 1, links, disabled, readOnly = f
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const linked = links.items.find(item => item.id === linkedId);
-  function change(itemId: string | null) {
+  async function change(itemId: string | null) {
     try {
-      links.setLink(stampId, itemId, page);
+      await links.setLink(stampId, itemId, page);
       setLinkedId(itemId); setError('');
-      setMessage(itemId ? 'Item link kept for this session.' : 'Item link removed.');
+      setMessage(itemId ? 'Item linked.' : 'Item link removed.');
     } catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not change the item link.'); }
   }
   return <section className="stamp-item-link" aria-label="Linked punch-list item">

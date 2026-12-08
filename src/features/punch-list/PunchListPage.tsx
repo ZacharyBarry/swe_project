@@ -22,7 +22,8 @@ type PunchListPageProps = {
   contractors: readonly Contractor[];
   links: ItemLink[];
   onShowDrawing: (location: DrawingLocation) => void;
-  onAddItem: (fields: PunchItemFields) => void;
+  loadPhoto?: (id:string, filename:string)=>Promise<File>;
+  onAddItem: (fields: PunchItemFields) => void | Promise<void>;
   onEditItem: (id: string, fields: PunchItemFields) => void;
   onAttachImage: (id: string, file: File) => void;
   onRemoveImage: (id: string, attachmentId: string) => void;
@@ -70,7 +71,7 @@ export function PunchListPage({selectedItemId, onSelectItem, items, filters, onF
     <dialog ref={dialog} aria-labelledby="add-item-heading" onCancel={event => {event.preventDefault(); closeAdd();}}>
       <h2 id="add-item-heading">Add item</h2>
       {adding && <PunchItemForm idPrefix="new-item" initialValues={emptyPunchItemFields} submitLabel="Add item" autoFocus
-        onSave={fields => {onAddItem(fields); closeAdd();}} onCancel={closeAdd} />}
+        onSave={async fields => {await onAddItem(fields); closeAdd();}} onCancel={closeAdd} />}
     </dialog>
     <div className={'item-layout' + (selected ? ' item-selected' : '')}>
       <section className="panel item-list" aria-label="Punch-list results">

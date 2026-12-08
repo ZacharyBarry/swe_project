@@ -1,0 +1,51 @@
+import { createClient } from '@supabase/supabase-js';
+import type { DemoUser } from './features/demo/demoAuth';
+import type { ItemLink } from './features/drawings/issuePlacement';
+import type { PunchItem } from './features/punch-list/punchItems';
+
+const url = import.meta.env?.VITE_SUPABASE_URL;
+const key = import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY;
+export const hostedMode = Boolean(import.meta.env?.PROD || (url && key));
+export const auth = url && key ? createClient(url,key,{auth:{flowType:'pkce',detectSessionInUrl:false}}) : undefined;
+
+export async function apiFetch(path: string, options: RequestInit = {}) {
+  const headers = new Headers(options.headers);
+  if (hostedMode && auth) {
+    const {data} = await auth.auth.getSession();
+    if (data.session) headers.set('Authorization','Bearer '+data.session.access_token);
+  }
+  return fetch(path,{...options,headers});
+}
+
+export async function api<T = void>(path: string, method = 'GET', data?: object): Promise<T> {
+  const response=await apiFetch(path,{method,headers:data ? {'Content-Type':'application/json'} : undefined,
+    body:data ? JSON.stringify(data) : undefined});
+  if (!response.ok) {
+    const result=await response.json().catch(() => null);
+    throw new Error(result?.error ?? 'Request failed. Try again.');
+  }
+  return response.status===204 ? undefined as T : response.json();
+}
+
+export async function uploadFile<T = void>(kind: 'drawing' | 'attachment' | 'avatar', file: File, context: {projectId?: string;itemId?: string;version?: number} = {}): Promise<T> {
+  if (!auth) throw new Error('File storage is unavailable.');
+  const upload=await api<{id:string;path:string;token:string;bucket:string}>('/api/uploads','POST',{
+    kind, filename:file.name, bytes:file.size, mime:file.type || (kind==='drawing' ? 'application/pdf' : ''), ...context,
+  });
+  const {error}=await auth.storage.from(upload.bucket).uploadToSignedUrl(upload.path,upload.token,file,
+    {contentType:file.type || 'application/pdf',upsert:false});
+  if (error) throw new Error(error.message);
+  return api<T>('/api/uploads/'+upload.id+'/finish','POST',{version:context.version});
+}
+
+export async function downloadFile(path: string, filename: string) {
+  const {url}=await api<{url:string}>(path);
+  const response=await fetch(url,{cache:'no-store'});
+  if (!response.ok) throw new Error('Could not load '+filename+'.');
+  const blob=await response.blob();
+  return new File([blob],filename,{type:blob.type});
+}
+
+export type HostedProfile = {id:string;email:string;name:string;avatar?:string;canCreate:boolean};
+export type HostedMember = Omit<DemoUser,'id'> & {id:string|null};
+export type HostedState = {role:DemoUser['role']; members:HostedMember[]; items:PunchItem[]; links:Record<string,ItemLink>};

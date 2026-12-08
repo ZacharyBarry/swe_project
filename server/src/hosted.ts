@@ -1,0 +1,192 @@
+import express, { type Request, type Response } from 'express';
+import { backendSupabase } from './supabase.js';
+import { stampRoutes } from './stampRoutes.js';
+import { createStampStore } from './stamps.js';
+import { uploadRoutes } from './hostedUploads.js';
+import { HttpError } from './httpError.js';
+
+export type DB = ReturnType<typeof backendSupabase>;
+export type Actor = {id: string; email: string};
+const roles = ['owner','architect','contractor'];
+
+export function id(value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    throw new HttpError(400, 'Invalid record ID.');
+  }
+  return value.toLowerCase();
+}
+function name(value: unknown) {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 100) throw new HttpError(400, 'Enter a name of 1 to 100 characters.');
+  return value.trim();
+}
+export function unwrap<T>(result: {data: T; error: unknown}): NonNullable<T> {
+  if (result.error) throw result.error;
+  if (result.data == null) throw new HttpError(404, 'Record unavailable.');
+  return result.data;
+}
+
+export const db = (res: Response): DB => res.locals.db;
+export const actor = (res: Response): Actor => res.locals.actor;
+const project = (req: Request) => id(req.params.project ?? req.query.projectId);
+
+export async function member(client: DB, who: Actor, pid: string, allowed = roles) {
+  const result = await client.from('project_members').select('role').eq('project_id', pid).eq('user_id', who.id).maybeSingle();
+  if (result.error) throw result.error;
+  if (!result.data || !allowed.includes(result.data.role)) throw new HttpError(403, 'Project access required.');
+  return result.data.role as string;
+}
+
+export async function write(client: DB, who: Actor, pid: string | null, action: string, payload: object) {
+  return unwrap(await client.rpc('workspace_write', {actor:who.id, project:pid, action, payload}));
+}
+
+async function rows<T>(query: (first: number, last: number) => PromiseLike<{data: T[] | null; error: unknown}>) {
+  const all: T[] = [];
+  for (let start = 0; ; start += 200) {
+    const page = unwrap(await query(start, start + 199));
+    all.push(...page);
+    if (page.length < 200) return all;
+  }
+}
+export async function signedRead(client: DB, bucket: string, path: string) {
+  return unwrap(await client.storage.from(bucket).createSignedUrl(path, 60)).signedUrl;
+}
+
+export function createHostedApp(getDb = backendSupabase) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use('/api', (_req,res,next) => { res.setHeader('Cache-Control','private, no-store'); next(); });
+  app.get('/api/health', (_req,res) => res.json({status:'ok',service:'punch-list-api'}));
+  app.use('/api', async (req,res,next) => {
+    const token = /^Bearer ([^\s]+)$/i.exec(req.get('authorization') ?? '')?.[1];
+    if (!token) throw new HttpError(401,'Sign in to continue.');
+    const client = getDb();
+    const {data,error} = await client.auth.getUser(token);
+    const user = data.user;
+    if (error || !user?.email || !user.email_confirmed_at ||
+      !user.identities?.some(identity => identity.provider === 'google' &&
+        identity.identity_data?.email_verified === true &&
+        String(identity.identity_data?.email).toLowerCase() === user.email?.toLowerCase())) {
+      throw new HttpError(401,'Sign in with your approved Google account.');
+    }
+    res.locals.actor = {id:user.id,email:user.email.toLowerCase()} satisfies Actor;
+    res.locals.db = client;
+    next();
+  });
+  app.use('/api', express.json({limit:'32kb'}));
+
+  app.get('/api/me', async (_req,res) => {
+    const client = db(res), who = actor(res);
+    const {error} = await client.rpc('bind_workspace_user',{actor:who.id,address:who.email});
+    if (error) throw error;
+    const profile = unwrap(await client.from('profiles').select('name,avatar_path').eq('user_id',who.id).single());
+    const admin = unwrap(await client.from('workspace_admins').select('user_id').eq('user_id',who.id));
+    res.json({...who,name:profile.name,canCreate:admin.length>0,avatar:profile.avatar_path ? await signedRead(client,'workspace-media',profile.avatar_path) : undefined});
+  });
+  app.patch('/api/me', async (req,res) => {
+    const {error}=await db(res).from('profiles').update({name:name(req.body?.name)}).eq('user_id',actor(res).id);
+    if (error) throw error;
+    res.status(204).end();
+  });
+  app.get('/api/projects', async (_req,res) => {
+    const projects = await rows((from,to) => db(res).from('project_members')
+      .select('role,projects(id,name)').eq('user_id',actor(res).id).order('project_id').range(from,to));
+    res.json(projects.map(row => ({...row.projects,role:row.role})));
+  });
+  app.post('/api/projects', async (req,res) => res.status(201).json(await write(db(res),actor(res),null,'create-project',{name:name(req.body?.name)})));
+  app.patch('/api/projects/:project', async (req,res) => res.json(await write(db(res),actor(res),project(req),'rename-project',{name:name(req.body?.name)})));
+  app.delete('/api/projects/:project', async (req,res) => {
+    await write(db(res),actor(res),project(req),'delete-project',{});
+    res.status(204).end();
+  });
+
+  app.get('/api/projects/:project/workspace', async (req,res) => {
+    const client=db(res), pid=project(req);
+    const role=await member(client,actor(res),pid,req.query.report==='1' ? ['owner','architect'] : undefined);
+    const [items, memberships, links, comments, files] = await Promise.all([
+      rows((from,to) => client.from('punch_items').select('*').eq('project_id',pid).order('id').range(from,to)),
+      rows((from,to) => client.from('project_members').select('user_id,email,role,display_name,profiles(name,avatar_path)').eq('project_id',pid).order('email').range(from,to)),
+      rows((from,to) => client.from('stamp_links').select('stamp_id,item_id,stamps!inner(sheet_id,page_number,sheets!inner(project_id))')
+        .eq('stamps.sheets.project_id',pid).order('stamp_id').range(from,to)),
+      rows((from,to) => client.from('issue_comments').select('*,punch_items!inner(project_id)').eq('punch_items.project_id',pid).order('created_at').order('id').range(from,to)),
+      rows((from,to) => client.from('issue_files').select('id,item_id,filename,punch_items!inner(project_id)').eq('punch_items.project_id',pid).order('id').range(from,to)),
+    ]);
+    const identities = await Promise.all(memberships.map(async entry => {
+      const profile = entry.profiles as unknown as {name:string;avatar_path:string|null} | null;
+      return {id:entry.user_id,role:entry.role,name:entry.display_name ?? profile?.name ?? (role==='owner' ? entry.email : 'Contractor'),
+        email:role==='owner' ? entry.email : undefined,
+        avatar:role==='owner' && profile?.avatar_path ? await signedRead(client,'workspace-media',profile.avatar_path) : undefined};
+    }));
+    const roster = new Map(identities.map(entry => [entry.id,entry.name]));
+    res.json({role,members:role==='owner' ? identities : identities.filter(entry => entry.id && entry.role==='contractor'),
+      items:items.map(item => ({
+        id:item.id,version:item.version,title:item.title,description:item.description,category:item.category,roomLocation:item.room_location,
+        status:item.status,approval:item.approval,assignee:item.assignee_id ? {id:item.assignee_id,name:roster.get(item.assignee_id) ?? 'Contractor'} : null,
+        comments:comments.filter(comment => comment.item_id===item.id).map(comment => ({
+          id:comment.id,author:{id:comment.author_id,name:comment.author_name},text:comment.body,createdAt:comment.created_at,simulated:false,
+        })),
+        attachments:files.filter(file => file.item_id===item.id).map(file => ({id:file.id,filename:file.filename})),
+      })),
+      links:Object.fromEntries(links.map(link => {
+        const stamp=link.stamps as unknown as {sheet_id:string;page_number:number};
+        return [link.stamp_id,{stampId:link.stamp_id,itemId:link.item_id,sheetId:stamp.sheet_id,page:stamp.page_number}];
+      })),
+    });
+  });
+
+  app.post('/api/projects/:project/actions/:action', async (req,res) => {
+    const action=req.params.action;
+    if (!['create','edit','assign','status','comment','approve','place','link','grant','remove','rename-member','remove-file'].includes(action)) {
+      throw new HttpError(404,'Action unavailable.');
+    }
+    const data=req.body ?? {};
+    if (action==='grant' && (typeof data.email!=='string' || data.email.length>254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim()) || !roles.includes(data.role))) throw new HttpError(400,'Enter an email and project role.');
+    if (action==='rename-member') data.name=name(data.name);
+    res.json(await write(db(res),actor(res),project(req),action,data));
+  });
+
+  app.get('/api/sheets', async (req,res) => {
+    const pid=project(req);
+    await member(db(res),actor(res),pid);
+    res.json(await rows((from,to) => db(res).from('sheets').select('id,filename,created_at').eq('project_id',pid).order('created_at',{ascending:false}).order('id').range(from,to)));
+  });
+  app.get('/api/sheets/:sheetId/file', async (req,res) => {
+    const pid=project(req);
+    await member(db(res),actor(res),pid);
+    const sheet=unwrap(await db(res).from('sheets').select('storage_path').eq('id',id(req.params.sheetId)).eq('project_id',pid).maybeSingle());
+    res.json({url:await signedRead(db(res),'drawings',sheet.storage_path)});
+  });
+  app.get('/api/projects/:project/photos/:file', async (req,res) => {
+    const pid=project(req);
+    await member(db(res),actor(res),pid);
+    const file=unwrap(await db(res).from('issue_files').select('storage_path,punch_items!inner(project_id)')
+      .eq('id',id(req.params.file)).eq('punch_items.project_id',pid).maybeSingle());
+    res.json({url:await signedRead(db(res),'workspace-media',file.storage_path)});
+  });
+  app.use('/api', uploadRoutes());
+  app.use('/api/sheets/:sheetId/stamps', async (req,res,next) => {
+    const sheet=unwrap(await db(res).from('sheets').select('project_id').eq('id',id(req.params.sheetId)).maybeSingle());
+    await member(db(res),actor(res),sheet.project_id,req.method==='GET' ? roles : ['owner','architect']);
+    next();
+  });
+  app.use('/api', stampRoutes(() => createStampStore()));
+  app.use('/api', (_req,res) => res.status(404).json({error:'API route unavailable.'}));
+  const errors: express.ErrorRequestHandler = (error,_req,res,_next) => {
+    if (error instanceof HttpError) { res.status(error.status).json({error:error.message}); return; }
+    if (error.type==='entity.too.large' || error.type==='entity.parse.failed') { res.status(error.status).json({error:'Invalid API request body.'}); return; }
+    const status: Record<string,number> = {'42501':403,'P0002':404,'23505':409,'23503':409,'40001':409,'23514':400,'22P02':400,'22023':400,'23502':400};
+    if (status[error.code]) {
+      const show = ['40001','42501','P0002'].includes(error.code) ||
+        (error.code==='23514' && /^(Upload quota|The project must retain|Choose a contractor)/.test(error.message));
+      res.status(status[error.code]).json({error: show ? error.message : 'The requested change is invalid or conflicts with saved data.'});
+      return;
+    }
+    console.error('Hosted API failure', error.code ?? error.name);
+    res.status(503).json({error:'The service could not complete this request. Try again shortly.'});
+  };
+  app.use(errors);
+  return app;
+}
+
+export const hostedApp = createHostedApp();

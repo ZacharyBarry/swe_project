@@ -6,7 +6,7 @@ import './report.css';
 
 type Preview = Omit<GeneratedProjectReport, 'bytes'> & { url: string };
 
-export function ReportPage({ project, items, beforeGenerate }: ProjectReportData & { beforeGenerate?: () => void }) {
+export function ReportPage({ project, items, beforeGenerate, loadItems }: ProjectReportData & { beforeGenerate?: () => void; loadItems?: () => Promise<ProjectReportData['items']> }) {
   const [report, setReport] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -24,8 +24,9 @@ export function ReportPage({ project, items, beforeGenerate }: ProjectReportData
     setBusy(true); setError(''); setReport(null);
     try {
       beforeGenerate?.();
+      const reportItems = loadItems ? await loadItems() : items;
       const { generateProjectReport } = await import('./generateProjectReport');
-      const { bytes, ...details } = await generateProjectReport({ project, items });
+      const { bytes, ...details } = await generateProjectReport({ project, items:reportItems });
       if (request.current !== current) return;
       beforeGenerate?.();
       const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: 'application/pdf' }));

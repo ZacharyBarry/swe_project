@@ -18,7 +18,7 @@ async function preparePhoto(file: File) {
   } finally { bitmap.close(); }
 }
 
-export function ProfilePhoto({user, onClose}: {user: DemoUser; onClose: () => void}) {
+export function ProfilePhoto({user, onClose, onChangeAvatar}: {user: DemoUser; onClose: () => void; onChangeAvatar?: (image?:string)=>Promise<void>}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const selection = useRef(0);
   const [photo, setPhoto] = useState<string>();
@@ -46,27 +46,32 @@ export function ProfilePhoto({user, onClose}: {user: DemoUser; onClose: () => vo
     }
   }
 
-  function save(next?: string) {
+  async function save(next?: string) {
+    setBusy(true);
     try {
-      const account = demoSession.requireUser();
-      if (account.id !== user.id) throw new Error('Account changed. Reopen your profile to try again.');
-      demoDirectory.setAvatar(account, next);
+      if (onChangeAvatar) await onChangeAvatar(next);
+      else {
+        const account = demoSession.requireUser();
+        if (account.id !== user.id) throw new Error('Account changed. Reopen your profile to try again.');
+        demoDirectory.setAvatar(account, next);
+      }
       dialog.current?.close();
     } catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not save photo.'); }
+    finally { setBusy(false); }
   }
 
-  return <dialog ref={dialog} onClose={onClose} aria-labelledby="profile-photo-heading">
+  return <dialog ref={dialog} onCancel={event=>{ if (busy) event.preventDefault(); }} onClose={onClose} aria-labelledby="profile-photo-heading">
     <h2 id="profile-photo-heading">Profile photo</h2>
     <div className="stack profile-photo-editor">
       <Avatar user={{...user, avatar: photo ?? user.avatar}} />
       <label>Choose a photo<input type="file" accept="image/jpeg,image/png,image/webp" onChange={choose} /></label>
-      <p className="muted">JPEG, PNG, or WebP up to 5 MB. Saved in this browser.</p>
+      <p className="muted">JPEG, PNG, or WebP up to 5 MB.</p>
       {busy && <p role="status">Preparing photo…</p>}
       {error && <p role="alert" className="error">{error}</p>}
       <div className="actions">
         <button className="primary" type="button" disabled={!photo || busy} onClick={() => save(photo)}>Save photo</button>
-        {user.avatar && <button type="button" onClick={() => save()}>Remove photo</button>}
-        <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+        {user.avatar && <button type="button" disabled={busy} onClick={() => save()}>Remove photo</button>}
+        <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
       </div>
     </div>
   </dialog>;

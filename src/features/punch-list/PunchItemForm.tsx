@@ -9,7 +9,7 @@ type PunchItemFormProps = {
   idPrefix: string;
   initialValues: PunchItemFields;
   submitLabel: string;
-  onSave: (fields: PunchItemFields) => void;
+  onSave: (fields: PunchItemFields) => void | Promise<void>;
   onCancel?: () => void;
   resetAfterSave?: boolean;
   autoFocus?: boolean;
@@ -32,8 +32,10 @@ export function PunchItemForm({
     setError('');
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [saving,setSaving]=useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const normalized = normalizePunchItemFields(fields);
     const validationError = validatePunchItemFields(normalized);
     if (validationError) {
@@ -41,9 +43,13 @@ export function PunchItemForm({
       return;
     }
 
-    onSave(normalized);
-    setError('');
-    if (resetAfterSave) setFields(initialValues);
+    setSaving(true);
+    try {
+      await onSave(normalized);
+      setError('');
+      if (resetAfterSave) setFields(initialValues);
+    } catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not save item.'); }
+    finally { setSaving(false); }
   }
 
   return (
@@ -81,7 +87,7 @@ export function PunchItemForm({
       />
       {error && <p className="punch-list-error" role="alert">{error}</p>}
       <div className="punch-list-actions">
-        <button className="primary" type="submit">{submitLabel}</button>
+        <button className="primary" type="submit" disabled={saving}>{submitLabel}</button>
         {onCancel && (
           <button type="button" className="punch-list-secondary" onClick={onCancel}>
             Cancel

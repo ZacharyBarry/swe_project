@@ -3,7 +3,7 @@ import type { DemoUser } from './demoAuth';
 
 export type DemoAction = 'view-project' | 'manage-project' | 'upload-drawing' | 'write-stamp' |
   'create-item' | 'edit-item' | 'assign-item' | 'document-item' | 'approve-item' | 'export-report';
-export type DemoAccess = { user: DemoUser; projectId: string };
+export type DemoAccess = { user: DemoUser; projectId: string; hosted?: boolean };
 
 // All predefined accounts share this tab's demo projects. This is a local policy
 // simulation, not authenticated project membership or a backend security check.
@@ -26,6 +26,14 @@ export function requireDemoPermission(user: DemoUser | null, action: DemoAction,
 
 // Undefined access means the pre-existing API UI, whose behavior stays unchanged.
 export function allowControl(access: DemoAccess | undefined, action: DemoAction, item?: PunchItem): boolean {
+  if (access?.hosted) {
+    const {user}=access;
+    if (action==='view-project') return true;
+    if (action==='upload-drawing' || action==='manage-project') return user.role==='owner';
+    if (action==='approve-item') return user.role==='owner' && item?.status==='Ready for Review';
+    if (action==='document-item') return user.role!=='contractor' || (item?.assignee?.id===user.id && item.status!=='Completed');
+    return user.role!=='contractor';
+  }
   return !access || canDemoAction(access.user, action, access.projectId, item);
 }
 

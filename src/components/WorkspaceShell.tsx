@@ -9,9 +9,9 @@ export function Brand() {
   return <div className="brand-lockup"><img src="/brand/umbc-logo.png" alt="UMBC" /><span>Punch List</span></div>;
 }
 
-export function WorkspaceShell({ page, project, projects, onSwitchProject, user, onLogout, canExport, children }: {
+export function WorkspaceShell({ page, project, projects, onSwitchProject, user, onLogout, onChangeAvatar, canExport, children }: {
   page: Page; project?: Project; projects: Project[]; onSwitchProject: (project: Project) => void;
-  user?: DemoUser; onLogout: () => void; canExport?: boolean; children: ReactNode;
+  user?: DemoUser; onLogout: () => void; onChangeAvatar?: (image?:string)=>Promise<void>; canExport?: boolean; children: ReactNode;
 }) {
   const drawer = useRef<HTMLDialogElement>(null);
   const [editingPhoto, setEditingPhoto] = useState(false);
@@ -52,7 +52,7 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
         {project && links.map(entry => link(entry.id))}
         <div className="workspace-all-projects">{link('projects')}</div>
       </nav>
-      {user && <p className="sidebar-footer">Demo workspace</p>}
+      {user && !onChangeAvatar && <p className="sidebar-footer">Demo workspace</p>}
     </>;
   }
   return <div className="workspace-layout">
@@ -87,7 +87,7 @@ export function WorkspaceShell({ page, project, projects, onSwitchProject, user,
           </div>
         </details> : <span className="local-label">Local workspace</span>}
       </header>
-      {user && editingPhoto && <ProfilePhoto user={user} onClose={() => {
+      {user && editingPhoto && <ProfilePhoto user={user} onChangeAvatar={onChangeAvatar} onClose={() => {
         setEditingPhoto(false);
         profile.current?.querySelector('summary')?.focus();
       }} />}

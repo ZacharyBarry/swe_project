@@ -19,49 +19,59 @@ type PunchItemDetailsProps = {
   demoAccess?: DemoAccess;
   workflow?: PunchWorkflowActions;
   item: PunchItem;
-  onEditItem: (id: string, fields: PunchItemFields) => void;
-  onAttachImage: (id: string, file: File) => void;
-  onRemoveImage: (id: string, attachmentId: string) => void;
-  onStatusChange: (id: string, status: PunchItemStatus) => void;
+  onEditItem: (id: string, fields: PunchItemFields) => void | Promise<void>;
+  onAttachImage: (id: string, file: File) => void | Promise<void>;
+  onRemoveImage: (id: string, attachmentId: string) => void | Promise<void>;
+  onStatusChange: (id: string, status: PunchItemStatus) => void | Promise<void>;
+  loadPhoto?: (id:string, filename:string)=>Promise<File>;
 };
 
 function ImagePreview({
   attachment,
   onRemove,
   canRemove = true,
+  loadPhoto,
 }: {
   attachment: PunchItemAttachment;
   onRemove: () => void;
   canRemove?: boolean;
+  loadPhoto?: (id:string, filename:string)=>Promise<File>;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
 
+  const filename = attachment.file?.name ?? attachment.filename ?? 'Photo';
+  const {file,id}=attachment;
   useEffect(() => {
-    const previewUrl = URL.createObjectURL(attachment.file);
-    setUrl(previewUrl);
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [attachment.file]);
+    let current=true;
+    let previewUrl:string | undefined;
+    Promise.resolve(file ?? loadPhoto?.(id,filename)).then(image => {
+      if (!current || !image) return;
+      previewUrl=URL.createObjectURL(image);
+      setUrl(previewUrl);
+    }).catch(() => { if (current) setError(true); });
+    return () => { current=false; if (previewUrl) URL.revokeObjectURL(previewUrl); };
+  }, [file,id,filename,loadPhoto]);
 
   return (
     <li className="punch-list-attachment">
       {error ? (
-        <p role="alert">Preview unavailable for {attachment.file.name}.</p>
+        <p role="alert">Preview unavailable for {filename}.</p>
       ) : url ? (
         <img
           src={url}
-          alt={`Attached image: ${attachment.file.name}`}
+          alt={`Attached image: ${filename}`}
           onError={() => setError(true)}
         />
       ) : (
         <p>Loading preview...</p>
       )}
-      <span>{attachment.file.name}</span>
+      <span>{filename}</span>
       {canRemove && <button
         type="button"
         className="punch-list-secondary"
         onClick={onRemove}
-        aria-label={`Remove ${attachment.file.name}`}
+        aria-label={`Remove ${filename}`}
       >
         Remove image
       </button>}
@@ -78,9 +88,11 @@ export function PunchItemDetails({
   onRemoveImage,
   onStatusChange,
   locations = [],
+  loadPhoto,
   onShowDrawing,
 }: PunchItemDetailsProps) {
   const [editing, setEditing] = useState(false);
+  const [savingStatus,setSavingStatus]=useState(false);
   const [pendingStatus, setPendingStatus] = useState<PunchItemStatus | null>(null);
   const [statusFeedback, setStatusFeedback] = useState<{text: string; error?: boolean} | null>(null);
   const [imageError, setImageError] = useState('');
@@ -92,7 +104,7 @@ export function PunchItemDetails({
     heading.current?.focus();
   }, []);
 
-  function chooseImage(event: ChangeEvent<HTMLInputElement>) {
+  async function chooseImage(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -101,23 +113,25 @@ export function PunchItemDetails({
       return;
     }
     setImageError('');
-    onAttachImage(item.id, file);
+    try { await onAttachImage(item.id, file); }
+    catch (problem) { setImageError(problem instanceof Error ? problem.message : 'Could not upload image.'); }
   }
 
-  function saveStatus(event: FormEvent<HTMLFormElement>) {
+  async function saveStatus(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canDocument || pendingStatus === null || pendingStatus === item.status) return;
+    if (savingStatus || !canDocument || pendingStatus === null || pendingStatus === item.status) return;
+    setSavingStatus(true);
     try {
-      onStatusChange(item.id, pendingStatus);
+      await onStatusChange(item.id, pendingStatus);
       setPendingStatus(null);
       setStatusFeedback({text: 'Status saved.'});
     } catch (problem) {
       setStatusFeedback({text: problem instanceof Error ? problem.message : 'Could not save status.', error: true});
-    }
+    } finally { setSavingStatus(false); }
   }
 
-  function save(fields: PunchItemFields) {
-    onEditItem(item.id, fields);
+  async function save(fields: PunchItemFields) {
+    await onEditItem(item.id, fields);
     setEditing(false);
   }
 
@@ -154,7 +168,7 @@ export function PunchItemDetails({
           </dl>
           <form className="punch-list-detail-status" onSubmit={saveStatus}>
             <label>Status
-              <select disabled={!canDocument} value={pendingStatus ?? item.status} onChange={event => {
+              <select disabled={!canDocument || savingStatus} value={pendingStatus ?? item.status} onChange={event => {
                 const next = event.target.value as PunchItemStatus;
                 setPendingStatus(next === item.status ? null : next);
                 setStatusFeedback(null);
@@ -164,8 +178,8 @@ export function PunchItemDetails({
               </select>
             </label>
             {canDocument && <div className="actions">
-              <button type="submit" disabled={pendingStatus === null || pendingStatus === item.status}>Save status</button>
-              {pendingStatus !== null && <button type="button" onClick={() => {
+              <button type="submit" disabled={savingStatus || pendingStatus === null || pendingStatus === item.status}>Save status</button>
+              {pendingStatus !== null && <button type="button" disabled={savingStatus} onClick={() => {
                 setPendingStatus(null);
                 setStatusFeedback(null);
               }}>Cancel status change</button>}
@@ -198,7 +212,11 @@ export function PunchItemDetails({
               <ImagePreview
                 key={attachment.id}
                 attachment={attachment}
-                onRemove={() => onRemoveImage(item.id, attachment.id)}
+                loadPhoto={loadPhoto}
+                onRemove={async () => {
+                  try { await onRemoveImage(item.id, attachment.id); setImageError(''); }
+                  catch (problem) { setImageError(problem instanceof Error ? problem.message : 'Could not remove image.'); }
+                }}
                 canRemove={canDocument}
               />
             ))}
