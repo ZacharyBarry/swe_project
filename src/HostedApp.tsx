@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Brand, WorkspaceShell } from './components/WorkspaceShell';
 import { ProjectWorkspace } from './App';
 import { ProjectsPage, projectRequest, type Project } from './features/projects/ProjectsPage';
 import { api, auth, downloadFile, uploadFile, type HostedProfile, type HostedState } from './hostedApi';
 import type { PendingIssue } from './features/drawings/issuePlacement';
-
-let callback: Promise<unknown> | undefined;
 
 export function HostedApp() {
   const [session,setSession]=useState<Session|null>();
@@ -15,6 +13,8 @@ export function HostedApp() {
   const [selected,setSelected]=useState<Project>();
   const [error,setError]=useState('');
   const [signingIn,setSigningIn]=useState(false);
+  const [email,setEmail]=useState('');
+  const [password,setPassword]=useState('');
   const pending=useRef(new Map<string,PendingIssue>());
 
   useEffect(() => {
@@ -25,27 +25,12 @@ export function HostedApp() {
       if (active) setSession(next);
     });
     async function initialize() {
-      if (location.pathname==='/auth/callback') {
-        const params=new URLSearchParams(location.search);
-        const code=params.get('code');
-        if (code) {
-          callback ??= client.auth.exchangeCodeForSession(code).then(({error}) => { if (error) throw error; });
-          await callback;
-        } else if (params.has('error')) {
-          throw new Error('Google sign-in was interrupted. Please try again.');
-        }
-      }
       const {data,error}=await client.auth.getSession();
       if (error) throw error;
       if (active) setSession(data.session);
     }
     void initialize().catch(problem => {
       if (active) { setError(problem.message); setSession(null); }
-    }).finally(() => {
-      if (active && location.pathname==='/auth/callback') {
-        const hash=sessionStorage.getItem('punch-list:signin-route') ?? '#projects';
-        history.replaceState(null,'','/'+(hash.startsWith('#') ? hash : '#projects'));
-      }
     });
     return () => { active=false; subscription.unsubscribe(); };
   },[]);
@@ -69,15 +54,17 @@ export function HostedApp() {
     return () => { active=false; };
   },[identity]);
 
-  async function login() {
-    if (!auth) return;
+  async function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!auth || signingIn) return;
     setSigningIn(true); setError('');
-    sessionStorage.setItem('punch-list:signin-route',location.hash);
     try {
-      const {error}=await auth.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+'/auth/callback'}});
+      const {error}=await auth.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
       if (error) throw error;
     } catch(problem) {
-      setError(problem instanceof Error ? problem.message : 'Could not start Google sign-in.');
+      setError(problem instanceof Error ? problem.message : 'Could not sign in.');
+    } finally {
+      setPassword('');
       setSigningIn(false);
     }
   }
@@ -110,7 +97,13 @@ export function HostedApp() {
       <section className="login-content">
         <h1>{session ? 'Opening your workspace' : 'Sign in'}</h1>
         {(error || !auth) && <p role="alert" className="error">{error || 'Sign-in is unavailable. Configure the Supabase URL and publishable key.'}</p>}
-        {auth && session===null && <button className="primary" disabled={signingIn} onClick={login}>Continue with Google</button>}
+        {auth && session===null && <form className="stack" onSubmit={login}>
+          <label>Email<input type="email" autoComplete="username" value={email}
+            onChange={event=>setEmail(event.target.value)} required disabled={signingIn} /></label>
+          <label>Password<input type="password" autoComplete="current-password" value={password}
+            onChange={event=>setPassword(event.target.value)} required disabled={signingIn} /></label>
+          <button className="primary" disabled={signingIn}>{signingIn ? 'Signing in…' : 'Sign in'}</button>
+        </form>}
         {session && error && <div className="actions"><button onClick={() => location.reload()}>Retry</button><button onClick={logout}>Log out</button></div>}
       </section>
     </main>
@@ -163,6 +156,10 @@ function HostedProject({project,projects,user,pending,logout,open,home,changeAva
         });
         try { await reload(); } catch(problem) { setError(problem instanceof Error ? problem.message : 'Reload failed.'); }
         return result;
+      },
+      createAccount: async data => {
+        await api(path+'/accounts','POST',data);
+        try { await reload(); } catch { setError('Account created. Reload the project to refresh the Users list.'); }
       },
       loadPhoto,
       refresh:reload, error,

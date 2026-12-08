@@ -1,7 +1,7 @@
 # swe_project
 Project
 
-For Google sign-in, persistent project data, and Vercel setup, see [Deploy UMBC Punch List](DEPLOYMENT.md). The following local demo uses simulated accounts.
+For email and password sign-in, persistent project data, and Vercel setup, see [Deploy UMBC Punch List](DEPLOYMENT.md). The following local demo uses simulated accounts.
 
 ## Local PDF viewer
 

@@ -4,6 +4,5 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "rewrites": [{"source": "/auth/callback", "destination": "/index.html"}],
   "functions": {"api/[...path].ts": {"maxDuration": 60}}
 }

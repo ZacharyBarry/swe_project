@@ -6,7 +6,7 @@ import type { PunchItem } from './features/punch-list/punchItems';
 const url = import.meta.env?.VITE_SUPABASE_URL;
 const key = import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY;
 export const hostedMode = Boolean(import.meta.env?.PROD || (url && key));
-export const auth = url && key ? createClient(url,key,{auth:{flowType:'pkce',detectSessionInUrl:false}}) : undefined;
+export const auth = url && key ? createClient(url,key,{auth:{detectSessionInUrl:false}}) : undefined;
 
 export async function apiFetch(path: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers);

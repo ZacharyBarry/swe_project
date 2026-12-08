@@ -105,6 +105,7 @@ export function App() {
 
 type HostedWorkspace = {
   user:DemoUser; members:HostedMember[]; changeAvatar:(image?:string)=>Promise<void>;
+  createAccount:(data:object)=>Promise<void>;
   command:<T>(operation:string,data:object)=>Promise<T>; refresh:()=>Promise<void>;
   loadPhoto:(id:string,filename:string)=>Promise<File>; error:string;
 };
@@ -223,7 +224,7 @@ export function ProjectWorkspace({ project, accounts, projects, onSwitchProject,
           setDrawingTarget(sheet ? {sheetId: sheet.id, page: 1, placeIssue} : undefined);
           window.location.hash = 'drawings';
         }} />}
-      {page === 'users' && (hosted && user?.role==='owner' ? <HostedUsers members={hosted.members} items={items} command={hosted.command} /> : demoUser?.role === 'owner' ? <ProjectUsers projectId={project.id} items={items} accounts={accounts} onAssign={actions.assign}
+      {page === 'users' && (hosted && user?.role==='owner' ? <HostedUsers members={hosted.members} items={items} command={hosted.command} createAccount={hosted.createAccount} /> : demoUser?.role === 'owner' ? <ProjectUsers projectId={project.id} items={items} accounts={accounts} onAssign={actions.assign}
         onAssigned={assignee => openList({assignee})} /> : <section className="panel"><h1>Users</h1><p>Access requires a demo owner account.</p><a href="#overview">Back to dashboard</a></section>)}
       {page === 'drawings' && <DrawingsPage projectId={project.id} demoAccess={access} items={items} placement={placement}
         target={drawingTarget} onDraftChange={setDraftWarning} onViewLinkedItem={id => {

@@ -1,19 +1,19 @@
 # Deploy UMBC Punch List
 
-GitHub production branch is `main`. Vercel hosts Vite and the same-origin Express API. Supabase provides Google authentication, durable project data, and private Storage. The browser-only demo is available in local development.
+GitHub production branch is `main`. Vercel hosts Vite and the same-origin Express API. Supabase provides email and password authentication, durable project data, and private Storage. The browser-only demo is available in local development.
 
-## Prepare Supabase and Google
+## Prepare Supabase and create accounts
 
 1. Create a new Supabase Free project. Apply every SQL migration in `supabase/migrations` in filename order with `supabase link --project-ref <production-ref>` and `supabase db push` from the repository root. The base migration creates the database without sample projects.
-2. Enable Google in Supabase Auth. Use a Google OAuth **Web application** client and set its authorized redirect URI to the **Supabase callback URL** shown on the provider configuration page. Add the Google ID and secret there. Configure Google's consent screen for the intended users and disable unused Supabase sign-in providers.
-3. After selecting your Vercel URL, set the Supabase **Site URL** and allow the exact `https://<project>.vercel.app/auth/callback` URL. Hosted preview deployments should use a separate Supabase project and explicit preview origins. Use `http://127.0.0.1:5173/auth/callback` only on the development project.
-4. Sign in to the application once with the intended owner account. In Supabase Auth → Users, confirm the verified Google account and copy its UUID. Run the following in the production SQL editor, substituting the verified UUID.
+2. In Supabase → Authentication → Sign In / Providers, enable **Email**, disable **Allow new users to sign up**, and disable unused providers. Hosted preview deployments should use a separate Supabase project.
+3. In **Authentication → Users → Add user → Create new user**, enter the intended owner's email and a strong password. Enable **Auto Confirm User** and create the account. This is the only account that needs to be created in the Supabase dashboard. The application provisions teammates directly.
+4. In **Authentication → Users**, copy the owner's **User UID**. Run the following in the SQL Editor for that same Supabase project, substituting the UID.
    ```sql
    insert into public.workspace_admins(user_id)
    values ('<verified-supabase-user-uuid>')
    on conflict do nothing;
    ```
-   Refresh the app, create the first project, then grant teammates access using **Users**. Teammates can refresh after the owner grants access. The project role controls uploads, edits, assignment, progress and approval.
+   Sign in to the app with the owner's email and password. Create the first project, then open **Users → Create account**. Enter each teammate's email, initial password, and role. Share credentials privately. Use **Grant access** when the teammate already has a Punch List account. The project role controls uploads, edits, assignment, progress and approval.
 
 ## Import the GitHub repository in Vercel
 
@@ -31,10 +31,10 @@ Keep production credentials scoped to the Production environment. Do not put the
 ## Verify and release
 
 - The `main` branch requires the `verify` job from the **Checks** workflow. It builds, runs the application tests and applies the migrations and policy checks to a fresh PostgreSQL service. The PostgreSQL service uses minimal stand-ins for Supabase-managed schemas. Verify hosted Auth and Storage on the trusted preview independently.
-- Before merging, open the preview and check `/api/health`, Google login, role-based access, browser refresh, signed upload and reopening of a PDF between 4.5 MB and 10 MB, PDF.js rendering, issue placement and retry, contractor updates, approval and report export. Verify the same items and links in a second signed-in browser.
+- Before merging, open the preview and check `/api/health`, email and password sign-in, role-based access, browser refresh, signed upload and reopening of a PDF between 4.5 MB and 10 MB, PDF.js rendering, issue placement and retry, contractor updates, approval and report export. Verify the same items and links in a second signed-in browser.
 - Apply additive production schema changes before merging code that requires them. After merging, check the production deployment's Git SHA in Vercel and complete the same smoke test on the production URL. A subsequent successful push to `main` deploys automatically.
 - Roll back application code by promoting a known-good deployment in Vercel. Maintain compatibility with the deployed schema and back up Postgres and private Storage independently before schema or data changes.
-- The initial `vercel.app` address requires no purchase. For a custom domain later, use Vercel **Settings → Domains**, apply the shown DNS records, wait for HTTPS and update the Supabase Site URL and callback allowlist before retesting Google sign-in.
+- The initial `vercel.app` address requires no purchase. For a custom domain later, use Vercel **Settings → Domains**, apply the shown DNS records, wait for HTTPS, and retest email and password sign-in.
 
 ## Operate within the free tiers
 
@@ -42,4 +42,4 @@ Use Vercel Hobby for this noncommercial class deployment. Supabase Free projects
 
 ## Local hosted mode
 
-On an isolated Supabase development project, apply migrations and allow the local callback. Put the variables above in the root `.env`, add `HOSTED_WORKSPACE=true`, and run `npm run dev:server` and `npm run dev` in separate terminals. For local demo mode use `VITE_LOCAL_DEMO=true` and the existing demo instructions instead.
+On an isolated Supabase development project, apply migrations and create confirmed development accounts. Put the variables above in the root `.env`, add `HOSTED_WORKSPACE=true`, and run `npm run dev:server` and `npm run dev` in separate terminals. For local demo mode use `VITE_LOCAL_DEMO=true` and the existing demo instructions instead.

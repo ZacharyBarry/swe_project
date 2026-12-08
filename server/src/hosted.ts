@@ -64,10 +64,8 @@ export function createHostedApp(getDb = backendSupabase) {
     const {data,error} = await client.auth.getUser(token);
     const user = data.user;
     if (error || !user?.email || !user.email_confirmed_at ||
-      !user.identities?.some(identity => identity.provider === 'google' &&
-        identity.identity_data?.email_verified === true &&
-        String(identity.identity_data?.email).toLowerCase() === user.email?.toLowerCase())) {
-      throw new HttpError(401,'Sign in with your approved Google account.');
+      !user.identities?.some(identity => identity.provider === 'email')) {
+      throw new HttpError(401,'Sign in with your confirmed email account.');
     }
     res.locals.actor = {id:user.id,email:user.email.toLowerCase()} satisfies Actor;
     res.locals.db = client;
@@ -132,6 +130,32 @@ export function createHostedApp(getDb = backendSupabase) {
         return [link.stamp_id,{stampId:link.stamp_id,itemId:link.item_id,sheetId:stamp.sheet_id,page:stamp.page_number}];
       })),
     });
+  });
+
+  app.post('/api/projects/:project/accounts', async (req,res) => {
+    const client=db(res), who=actor(res), pid=project(req);
+    await member(client,who,pid,['owner']);
+    const {email,password,role}=req.body ?? {};
+    if (typeof email!=='string' || email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
+      typeof role!=='string' || !roles.includes(role) ||
+      typeof password!=='string' || password.length<12 || Buffer.byteLength(password,'utf8')>72) {
+      throw new HttpError(400,'Enter a valid email and role, and a password of at least 12 characters and at most 72 bytes.');
+    }
+    const address=email.trim().toLowerCase();
+    const result=await client.auth.admin.createUser({email:address,password,email_confirm:true});
+    if (result.error) {
+      if (['email_exists','user_already_exists'].includes(result.error.code ?? '')) {
+        throw new HttpError(409,'That account already exists. Choose Grant access to add them to this project.');
+      }
+      if (result.error.code==='weak_password') throw new HttpError(400,'Choose a stronger initial password.');
+      throw result.error;
+    }
+    try {
+      await write(client,who,pid,'grant',{email:address,role});
+    } catch {
+      throw new HttpError(409,'The account was created. Use Grant access to finish adding it to this project.');
+    }
+    res.status(201).json({email:address});
   });
 
   app.post('/api/projects/:project/actions/:action', async (req,res) => {
