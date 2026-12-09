@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DemoLogin, DemoUserBar } from './DemoLogin';
 import { createDemoSession, DEMO_ACCOUNTS, DEMO_PASSWORD } from './demoAuth';
-import { canDemoAction, demoActor } from './demoPermissions';
+import { allowControl, canDemoAction, demoActor } from './demoPermissions';
 import { PunchItemDetails } from '../punch-list/PunchItemDetails';
 import { demoApprover, demoContractors } from '../punch-list/punchWorkflow';
 import { createPunchItem, type PunchItem } from '../punch-list/punchItems';
@@ -45,13 +45,48 @@ test('contractors get read-only unassigned items and their own comment identity 
   const unassigned = details('doors@demo.test', item);
   assert.doesNotMatch(unassigned, />Edit item</);
   assert.doesNotMatch(unassigned, />Add comment</);
-  assert.match(unassigned, /read-only for your demo account/);
+  assert.match(unassigned, /You can add comments once this issue is assigned to you/);
   assert.match(unassigned, /disabled="">Approve completion/);
   const assigned = details('doors@demo.test', { ...item, assignee: demoContractors(projectId)[0] });
   assert.match(assigned, />Add comment</);
   assert.match(assigned, /Progress comment/);
   assert.doesNotMatch(assigned, /Comment as/);
   assert.doesNotMatch(assigned, />Edit item</);
+});
+
+test('hosted contractors can submit and comment on their own active assignments', () => {
+  const user = { id: 'hosted-contractor', name: 'Worker', email: 'worker@example.test', role: 'contractor' as const };
+  const access = { user, projectId: 'hosted-project', hosted: true };
+  const owned = { ...createPunchItem('a', { title: 'Door', description: 'Repair', roomLocation: '', category: '' }),
+    assignee: { id: user.id, name: user.name } };
+  function hostedDetails(item: PunchItem) {
+    return renderToStaticMarkup(createElement(PunchItemDetails, {
+      item, ...callbacks, demoAccess: access, workflow: {
+        contractors: [], activeAuthor: user, approver: { id: 'owner', name: 'the project owner' },
+        onAssign: () => {}, onComment: () => {}, onApprove: () => {}, simulated: false,
+        canAssign: false,
+        canComment: item => allowControl(access, 'document-item', item),
+        canApprove: item => allowControl(access, 'approve-item', item),
+      },
+    }));
+  }
+
+  const active = hostedDetails(owned);
+  assert.match(active, /class="primary"[^>]*>Submit for review</);
+  assert.match(active, />Add comment</);
+  assert.doesNotMatch(active, /<option value="Ready for Review"/);
+
+  const submitted = hostedDetails({ ...owned, status: 'Ready for Review' });
+  assert.match(submitted, /Awaiting owner approval/);
+  assert.match(submitted, />Add comment</);
+  assert.doesNotMatch(submitted, />Submit for review</);
+
+  for (const item of [{ ...owned, assignee: null }, { ...owned, assignee: { id: 'other', name: 'Other' } },
+    { ...owned, status: 'Completed' as const }]) {
+    const readOnly = hostedDetails(item);
+    assert.doesNotMatch(readOnly, />Submit for review<|>Add comment<|demo account/);
+  }
+  assert.match(hostedDetails({ ...owned, status: 'Completed' }), /This issue has been approved/);
 });
 
 test('approval control is enabled only for an owner reviewing a ready item', () => {
