@@ -10,11 +10,11 @@ test('hosted API requires a confirmed email account and enforces project and rep
   let accountCreates=0;
   let generatedLinks=0;
   let passwordUpdates=0;
-  const linkToken='a'.repeat(64);
+  const linkToken='a'.repeat(56);
   let granted: object | undefined;
   const db={
     auth:{
-    verifyOtp:async ({token_hash}:{token_hash:string})=>({data:{user:token_hash===linkToken ? {id:userId} : null},error:null}),
+    verifyOtp:async ({token_hash}:{token_hash:string})=>({data:{user:token_hash===linkToken ? {id:userId} : null},error:token_hash===linkToken ? null : {code:'otp_expired',status:403}}),
     admin:{
       generateLink:async ({type,email}:{type:string;email:string})=>{
         assert.equal(type,'invite'); assert.equal(email,'teammate@example.com');
@@ -84,7 +84,10 @@ test('hosted API requires a confirmed email account and enforces project and rep
     });
     assert.equal((await invite()).status,403);
     assert.equal(generatedLinks,0);
-    assert.equal((await setup('b'.repeat(64))).status,400);
+    const invalidFormat=await setup('b'.repeat(64));
+    assert.equal(invalidFormat.status,400);
+    assert.match((await invalidFormat.json()).error,/link is invalid/);
+    assert.equal((await setup('b'.repeat(56))).status,400);
     assert.equal(passwordUpdates,0);
     assert.equal((await setup(linkToken)).status,204);
     assert.equal(passwordUpdates,1);
@@ -195,5 +198,45 @@ test('registered-account listing and deactivation are restricted to workspace ad
     assert.equal(response.status,200);
     assert.equal((await response.json()).restored,true);
     assert.equal(restored,true);
+  } finally {server.close();}
+});
+
+test('a password policy rejection can be retried without consuming the one-time link again', async () => {
+  const token='a'.repeat(56);
+  const user={id:'00000000-0000-4000-8000-000000000021',updated_at:'before-password-update',app_metadata:{}};
+  let verifications=0;
+  let writes=0;
+  const verifier={auth:{verifyOtp:async ()=>{
+    assert.equal(++verifications,1);
+    return {data:{user,session:null},error:null};
+  }}};
+  const database={auth:{admin:{
+    getUserById:async ()=>({data:{user},error:null}),
+    updateUserById:async (_id:string,{password}:{password:string})=>{
+      writes++;
+      if (password==='a-rejected-password') return {error:{code:'weak_password'}};
+      user.updated_at='after-password-update';
+      return {error:null};
+    },
+  }}};
+  const server=createHostedApp(()=>database as unknown as DB,()=>verifier as unknown as DB,'test-only-signing-key').listen(0,'127.0.0.1');
+  try {
+    await new Promise<void>((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
+    const address=server.address();
+    assert.ok(address && typeof address!=='string');
+    const url='http://127.0.0.1:'+address.port+'/api/account-link';
+    const submit=(password:string,cookie='')=>fetch(url,{
+      method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie},
+      body:JSON.stringify({type:'invite',token,password}),
+    });
+    const first=await submit('a-rejected-password');
+    assert.equal(first.status,400);
+    const header=first.headers.get('set-cookie');
+    assert.match(header ?? '',/HttpOnly/);
+    assert.match(header ?? '',/SameSite=Strict/);
+    const cookie=header?.split(';')[0];
+    assert.equal((await submit('a-stronger-password',cookie)).status,204);
+    assert.equal((await submit('a-third-distinct-password',cookie)).status,409);
+    assert.equal(writes,2);
   } finally {server.close();}
 });

@@ -1,5 +1,6 @@
 import express, { type Request, type Response } from 'express';
-import { backendSupabase } from './supabase.js';
+import { backendSupabase, passwordLinkSupabase } from './supabase.js';
+import {clearPasswordLink,readPasswordLink,rememberPasswordLink} from './passwordLinkRetry.js';
 import { stampRoutes } from './stampRoutes.js';
 import { createStampStore } from './stamps.js';
 import { uploadRoutes } from './hostedUploads.js';
@@ -65,7 +66,7 @@ async function saveNewPassword(client:DB,userId:string,password:string) {
   if (error) throw error;
 }
 
-export function createHostedApp(getDb = backendSupabase) {
+export function createHostedApp(getDb = backendSupabase,getVerificationClient=getDb,retryKey=process.env.SUPABASE_SECRET_KEY) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api', (_req,res,next) => { res.setHeader('Cache-Control','private, no-store'); next(); });
@@ -73,16 +74,38 @@ export function createHostedApp(getDb = backendSupabase) {
   app.post('/api/account-link',express.json({limit:'4kb'}),async (req,res) => {
     const {type,token}=req.body ?? {};
     const password=passwordInput(req.body?.password);
-    if ((type!=='invite' && type!=='recovery') || typeof token!=='string' || !/^[a-f0-9]{64}$/i.test(token)) {
+    if ((type!=='invite' && type!=='recovery') || typeof token!=='string' || !/^[a-f0-9]{56}$/i.test(token)) {
       throw new HttpError(400,'This link is invalid. Ask for a fresh link.');
     }
-    const verified=await getDb().auth.verifyOtp({type,token_hash:token});
-    if (verified.error || !verified.data.user || verified.data.user.app_metadata?.punch_list_account_disabled===true) {
-      throw new HttpError(400,'This link is unavailable. Ask your workspace administrator for help.');
-    }
     const client=getDb();
-    await saveNewPassword(client,verified.data.user.id,password);
-    if (verified.data.session) await client.auth.admin.signOut(verified.data.session.access_token,'global');
+    const retry=retryKey ? readPasswordLink(req,retryKey,token) : undefined;
+    if (retry) {
+      const current=await client.auth.admin.getUserById(retry.userId);
+      if (current.error) throw current.error;
+      const user=current.data.user;
+      if (!user || user.updated_at!==retry.updatedAt) {
+        clearPasswordLink(res);
+        throw new HttpError(409,'This link was already verified and the account changed. Try signing in with the password you chose.');
+      }
+      if (user.app_metadata?.punch_list_account_disabled===true) throw new HttpError(403,'This account is deactivated. Ask your administrator to restore access.');
+      await saveNewPassword(client,retry.userId,password);
+    } else {
+      const verified=await getVerificationClient().auth.verifyOtp({type,token_hash:token});
+      const user=verified.data.user;
+      if (verified.error || !user) {
+        const code=verified.error?.code;
+        console.warn('Password link verification failed', {type,code,status:verified.error?.status});
+        if (code==='user_banned') throw new HttpError(403,'This account is deactivated. Ask your administrator to restore access before trying again.');
+        if (code==='otp_expired') throw new HttpError(400,'This link is invalid, used, or was replaced. Try signing in if you already saved a password. Otherwise ask for the newest link.');
+        if (verified.error?.status===429) throw new HttpError(429,'Too many attempts. Wait a minute and retry this link.');
+        throw new HttpError(503,'Password link verification is temporarily unavailable. Try the same link again shortly.');
+      }
+      if (user.app_metadata?.punch_list_account_disabled===true) throw new HttpError(403,'This account is deactivated. Ask your administrator to restore access.');
+      if (retryKey && user.updated_at) rememberPasswordLink(res,retryKey,token,user.id,user.updated_at);
+      if (verified.data.session) await client.auth.admin.signOut(verified.data.session.access_token,'global');
+      await saveNewPassword(client,user.id,password);
+    }
+    clearPasswordLink(res);
     res.status(204).end();
   });
   app.use('/api', async (req,res,next) => {
@@ -290,6 +313,9 @@ export function createHostedApp(getDb = backendSupabase) {
     if (target===who.id) throw new HttpError(400,'Use Change password for your own account.');
     const result=await client.auth.admin.getUserById(target);
     if (result.error) throw result.error;
+    if (result.data.user?.app_metadata?.punch_list_account_disabled===true) {
+      throw new HttpError(409,'Restore this account before sending a password reset link.');
+    }
     const address=result.data.user?.email;
     if (!address || !result.data.user?.email_confirmed_at) throw new HttpError(400,'The member must finish setting up their account first.');
     const reset=await client.auth.admin.generateLink({type:'recovery',email:address});
@@ -418,4 +444,4 @@ export function createHostedApp(getDb = backendSupabase) {
   return app;
 }
 
-export const hostedApp = createHostedApp();
+export const hostedApp = createHostedApp(backendSupabase,passwordLinkSupabase);

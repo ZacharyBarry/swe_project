@@ -10,13 +10,14 @@ import type { PendingIssue } from './features/drawings/issuePlacement';
 function PasswordSetup({type,token,onExit}:{type:'invite'|'recovery'|'required';token?:string;onExit:()=>void}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const saving=useRef(false);
   async function save(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (saving.current) return;
     const values=new FormData(event.currentTarget);
     const password=values.get('password');
     if (password!==values.get('confirm')) { setError('New passwords must match.'); return; }
-    setBusy(true);setError('');
+    saving.current=true;setBusy(true);setError('');
     try {
       if (type==='required') await api('/api/me/complete-password-reset','POST',{current:values.get('current'),password});
       else await api('/api/account-link','POST',{type,token,password});
@@ -24,7 +25,7 @@ function PasswordSetup({type,token,onExit}:{type:'invite'|'recovery'|'required';
       history.replaceState(null,'',window.location.pathname+'#password-updated');
       window.location.reload();
     } catch(problem) {setError(problem instanceof Error ? problem.message : 'Could not set your password.');}
-    finally {setBusy(false);}
+    finally {saving.current=false;setBusy(false);}
   }
   return <><header className="masthead"><div className="masthead-inner"><Brand /></div></header>
     <main className="workspace-main"><section className="panel stack">
