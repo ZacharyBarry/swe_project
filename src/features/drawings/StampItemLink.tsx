@@ -22,8 +22,8 @@ export function StampItemLink({ stampId, page = 1, links, disabled, readOnly = f
       </select>
     </label>
     {linkedId && !linked && <p className="muted">The linked item is unavailable.</p>}
+    {linked && links.onViewItem && <button type="button" className="primary" disabled={disabled} onClick={() => links.onViewItem?.(linked.id)}>View item</button>}
     {linkedId && <button type="button" disabled={disabled || readOnly} onClick={() => change(null)}>Remove link</button>}
-    {linked && links.onViewItem && <button type="button" disabled={disabled} onClick={() => links.onViewItem?.(linked.id)}>View item</button>}
     {message && <p role="status">{message}</p>}
     {error && <p role="alert" className="drawing-error">{error}</p>}
   </section>;
