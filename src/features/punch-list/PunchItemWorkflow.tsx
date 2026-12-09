@@ -149,7 +149,9 @@ export function PunchItemWorkflow({ item, actions }: { item: PunchItem; actions:
           <textarea id="progress-comment" value={commentText} onChange={event => {setCommentText(event.target.value);setPostId(undefined);}} maxLength={MAX_COMMENT_LENGTH} required rows={3} />
         </label>
         <button type="submit" disabled={saving || !commentText.trim()}>{parentId ? 'Post reply' : 'Add comment'}</button>
-      </form> : <p>This item is read-only for your demo account.</p>}
+      </form> : <p>{item.status === 'Completed'
+        ? 'This issue has been approved. Contractors can comment on active assignments.'
+        : 'You can add comments once this issue is assigned to you.'}</p>}
     </section>
     <section aria-labelledby="approval-heading">
       <h3 id="approval-heading">Completion approval</h3>

@@ -53,7 +53,7 @@ export function ProjectOverview({ project, items, role, contractorId, canUpload,
           <div><strong>{item.title}</strong><small>{item.roomLocation || 'Location unspecified'}{review && ' · ' + (item.assignee?.name.replace(/^Sample /, '').replace(/ \(demo\)$/, '') || 'Unassigned')}</small>
           {contractorId && item.status === 'Ready for Review' && <small>Awaiting owner approval</small>}</div>
           <div className="dashboard-issue-action">{!review && <StatusLabel status={item.status} />}
-            <button onClick={() => onList({itemId: item.id})}>{review ? 'Review item' : contractorId && item.status !== 'Ready for Review' ? 'Update progress' : 'Open item'}</button></div>
+            <button onClick={() => onList({itemId: item.id})}>{review ? 'Review item' : contractorId ? item.status === 'Ready for Review' ? 'View submission' : 'Update progress' : 'Open item'}</button></div>
         </li>)}</ul> : <p className="muted">{contractorId ? 'No active issues are assigned to you.' : review ? 'No issues are waiting for review.' : 'There are no active issues.'}</p>}
         <button type="button" className="text-button dashboard-list-link" onClick={() => onList(contractorId || queue.length ? listTarget : {})}>
           {contractorId ? 'View all my active items' : review && queue.length ? 'View review queue' : 'Open punch list'} <span aria-hidden="true">→</span>

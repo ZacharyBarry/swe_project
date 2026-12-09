@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { PunchItemForm } from './PunchItemForm';
 import { PunchItemWorkflow, type PunchWorkflowActions } from './PunchItemWorkflow';
 import { allowControl, type DemoAccess } from '../demo/demoPermissions';
@@ -99,6 +99,11 @@ export function PunchItemDetails({
   const heading = useRef<HTMLHeadingElement>(null);
   const canEdit = allowControl(demoAccess, 'edit-item', item);
   const canDocument = allowControl(demoAccess, 'document-item', item);
+  const contractor = demoAccess?.user.role === 'contractor';
+  const awaitingReview = contractor && item.status === 'Ready for Review';
+  const statusOptions = contractor && !awaitingReview
+    ? punchItemStatuses.filter(status => status !== 'Ready for Review')
+    : punchItemStatuses;
 
   useEffect(() => {
     heading.current?.focus();
@@ -117,14 +122,14 @@ export function PunchItemDetails({
     catch (problem) { setImageError(problem instanceof Error ? problem.message : 'Could not upload image.'); }
   }
 
-  async function saveStatus(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (savingStatus || !canDocument || pendingStatus === null || pendingStatus === item.status) return;
+  async function saveStatus(status: PunchItemStatus | null) {
+    if (savingStatus || !canDocument || status === null || status === item.status) return;
     setSavingStatus(true);
+    setStatusFeedback(null);
     try {
-      await onStatusChange(item.id, pendingStatus);
+      await onStatusChange(item.id, status);
       setPendingStatus(null);
-      setStatusFeedback({text: 'Status saved.'});
+      setStatusFeedback({text: status === 'Ready for Review' ? 'Submitted for owner review.' : 'Status saved.'});
     } catch (problem) {
       setStatusFeedback({text: problem instanceof Error ? problem.message : 'Could not save status.', error: true});
     } finally { setSavingStatus(false); }
@@ -166,7 +171,10 @@ export function PunchItemDetails({
               <dd>{item.category || 'Not specified'}</dd>
             </div>
           </dl>
-          <form className="punch-list-detail-status" onSubmit={saveStatus}>
+          <form className="punch-list-detail-status" onSubmit={event => {
+            event.preventDefault();
+            void saveStatus(pendingStatus);
+          }}>
             <label>Status
               <select disabled={!canDocument || savingStatus} value={pendingStatus ?? item.status} onChange={event => {
                 const next = event.target.value as PunchItemStatus;
@@ -174,16 +182,21 @@ export function PunchItemDetails({
                 setStatusFeedback(null);
               }}>
                 {item.status === 'Completed' && <option value="Completed" disabled>Completed (approved)</option>}
-                {punchItemStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+                {statusOptions.map(status => <option key={status} value={status}>{status}</option>)}
               </select>
             </label>
             {canDocument && <div className="actions">
-              <button type="submit" data-tutorial="ticket-status" disabled={savingStatus || pendingStatus === null || pendingStatus === item.status}>Save status</button>
+              {contractor && !awaitingReview && <button type="button" className="primary" data-tutorial="ticket-status"
+                disabled={savingStatus} onClick={() => void saveStatus('Ready for Review')}>
+                {savingStatus ? 'Saving…' : 'Submit for review'}
+              </button>}
+              <button type="submit" disabled={savingStatus || pendingStatus === null || pendingStatus === item.status}>Save status</button>
               {pendingStatus !== null && <button type="button" disabled={savingStatus} onClick={() => {
                 setPendingStatus(null);
                 setStatusFeedback(null);
               }}>Cancel status change</button>}
             </div>}
+            {canDocument && awaitingReview && !statusFeedback && <p className="muted">Awaiting owner approval.</p>}
             {statusFeedback && <p role={statusFeedback.error ? 'alert' : 'status'}
               className={statusFeedback.error ? 'punch-list-error' : 'muted'}>{statusFeedback.text}</p>}
           </form>
